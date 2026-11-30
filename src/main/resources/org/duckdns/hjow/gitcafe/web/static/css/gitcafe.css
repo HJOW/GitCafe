@@ -963,3 +963,8 @@ h3 {
   overflow-wrap: anywhere;
   font-size: 0.85rem;
 }
+
+.gc-board-meta {
+  justify-content: space-between;
+  margin-top: 0.6rem;
+}

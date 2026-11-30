@@ -1160,7 +1160,7 @@ def stage7():
     # --- 수정 ---
     r = a.get(post + '/edit')
     check('수정 화면: 기존 값 이스케이프, 본문 첫 줄 보존', r.status == 200 and 'value="&lt;i&gt;첫&lt;/i&gt; 글"' in r.body
-          and '>\n**굵게**' in r.body and '&lt;/textarea&gt;끝</textarea>' in r.body, r.status)
+          and re.search(r'>\r?\n\*\*굵게\*\*', r.body) is not None and '&lt;/textarea&gt;끝</textarea>' in r.body, r.status)
     r = a.post(post + '/edit', {'title': '', 'content': 'y'})
     check('수정 거부: 빈 제목', r.status == 200 and '제목은 1자 이상' in r.body and ('action="%s/edit"' % post) in r.body)
     r = a.post(post + '/edit', {'title': '고친 제목', 'content': '\n    들여쓴 코드'})
@@ -1471,6 +1471,88 @@ def stage8_repos(made_no):
           and a.post('/admin/repos/Adm_Repo/delete', {}).status == 403)
 
 
+def stage8_boards():
+    print('== 단계 8-3. 관리 > 게시판 관리')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    a = logged_in_client('board_a', 'board-a-pass')
+    notice_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = TRUE")
+    free_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = FALSE ORDER BY BOARD_NO")
+    max_sort = int(q1("SELECT MAX(SORT_ORDER) FROM GC_BOARD"))
+    r = m.get('/admin/boards')
+    check('게시판 목록: 설정 칸, 시스템 게시판 표시, 삭제는 일반 게시판만', r.status == 200
+          and ('action="/admin/boards/%s/edit"' % notice_no) in r.body and ('action="/admin/boards/%s/edit"' % free_no) in r.body
+          and '시스템 게시판</span>' in r.body and ('action="/admin/boards/%s/delete"' % notice_no) not in r.body
+          and ('action="/admin/boards/%s/delete"' % free_no) in r.body
+          and 'href="/admin/boards" class="gc-active"' in r.body, r.status)
+    check('신설 칸의 표시 순서 기본값은 가장 큰 값 + 1', ('name="sortOrder" value="%d"' % (max_sort + 1)) in r.body)
+    boards = q1("SELECT COUNT(*) FROM GC_BOARD")
+    for form, expect in [({'name': '', 'sortOrder': '1'}, '게시판 이름은 1자 이상'),
+                         ({'name': '   ', 'sortOrder': '1'}, '게시판 이름은 1자 이상'),
+                         ({'name': 'x' * 101, 'sortOrder': '1'}, '게시판 이름은 1자 이상'),
+                         ({'name': '이름', 'sortOrder': 'abc'}, '표시 순서는 0 이상'),
+                         ({'name': '이름', 'sortOrder': '-1'}, '표시 순서는 0 이상'),
+                         ({'name': '이름', 'sortOrder': '10000'}, '표시 순서는 0 이상')]:
+        r = m.post('/admin/boards/new', form)
+        check('게시판 신설 거부: ' + expect, r.status == 200 and expect in r.body and 'gc-alert-error' in r.body, r.status)
+    check('거부된 게시판은 만들어지지 않음', q1("SELECT COUNT(*) FROM GC_BOARD") == boards)
+    r = m.post('/admin/boards/new', {'name': '<b>x</b>', 'sortOrder': 'abc', 'adminOnly': '1'})
+    check('거부 후 입력 값 이스케이프, 체크 유지', 'value="&lt;b&gt;x&lt;/b&gt;"' in r.body and 'value="abc"' in r.body
+          and 'name="adminOnly" value="1" checked> 관리자만 글을' in r.body)
+    check('CSRF 없는 게시판 신설은 403', m.post('/admin/boards/new', {'name': 'x', 'sortOrder': '1'}, csrf=False).status == 403)
+
+    r = m.post('/admin/boards/new', {'name': '<질문> 게시판', 'sortOrder': '0', 'adminOnly': '1'})
+    new_no = q1("SELECT MAX(BOARD_NO) FROM GC_BOARD")
+    check('게시판 신설', r.status == 303 and r.location == '/admin/boards'
+          and q("SELECT NAME, SORT_ORDER, ADMIN_ONLY_WRITE, IS_SYSTEM FROM GC_BOARD WHERE BOARD_NO = %s" % new_no)
+          == '<질문> 게시판\t0\tTRUE\tFALSE\n'
+          and log_count('게시판 신설: <질문> 게시판(#%s) (표시 순서 0, 관리자만 등록: 예)' % new_no, 'ADMIN') == 1, r.status)
+    r = a.get('/')
+    menu = r.body[r.body.index('<summary>커뮤니티</summary>'):]
+    check('새 게시판이 커뮤니티 메뉴 맨 앞에 (이스케이프)',
+          menu.index('<a href="/board/%s">&lt;질문&gt; 게시판</a>' % new_no) < menu.index('<a href="/board/%s">' % notice_no))
+    r = a.get('/board/%s' % new_no)
+    check('관리자만 등록 게시판: 일반 사용자 글쓰기 불가', r.status == 200 and '/new">글쓰기' not in r.body
+          and a.post('/board/%s/new' % new_no, {'title': 't', 'content': 'c'}).status == 403)
+
+    edit = '/admin/boards/%s/edit' % new_no
+    r = m.post(edit, {'name': '', 'sortOrder': '1'})
+    check('설정 변경 거부: 빈 이름', r.status == 200 and '저장하지 못했습니다' in r.body and '게시판 이름은 1자 이상' in r.body)
+    r = m.post(edit, {'name': '질문', 'sortOrder': '99999'})
+    check('설정 변경 거부: 표시 순서 범위', r.status == 200 and '표시 순서는 0 이상' in r.body
+          and q1("SELECT NAME FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '<질문> 게시판')
+    r = m.post(edit, {'name': ' 질문 ', 'sortOrder': '5'})
+    check('설정 변경: 이름, 표시 순서, 관리자만 등록 해제', r.status == 303
+          and q("SELECT NAME, SORT_ORDER, ADMIN_ONLY_WRITE FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '질문\t5\tFALSE\n'
+          and log_count("게시판 설정 변경: #%s 이름 '<질문> 게시판' → '질문', 표시 순서 0 → 5, 관리자만 등록 예 → 아니오"
+                        % new_no, 'ADMIN') == 1, r.status)
+    r = a.post('/board/%s/new' % new_no, {'title': '질문 있어요', 'content': '내용'})
+    check('관리자만 등록을 풀면 일반 사용자도 글쓰기', r.status == 303, r.status)
+    a.post('/board/%s/new' % new_no, {'title': '질문 둘', 'content': '내용'})
+
+    r = m.post('/admin/boards/%s/edit' % notice_no, {'name': '알림', 'sortOrder': '1', 'adminOnly': '1'})
+    check('시스템 게시판도 이름 변경 가능', r.status == 303 and q1("SELECT NAME FROM GC_BOARD WHERE BOARD_NO = %s" % notice_no) == '알림')
+    m.post('/admin/boards/%s/edit' % notice_no, {'name': '공지사항', 'sortOrder': '1', 'adminOnly': '1'})
+    r = m.post('/admin/boards/%s/delete' % notice_no, {})
+    check('시스템 게시판은 삭제 거부', r.status == 303 and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % notice_no) == '1'
+          and '삭제할 수 없습니다' in m.get('/admin/boards').body, r.status)
+
+    r = m.get('/admin/boards')
+    check('삭제 확인 창에 게시글 수', 'data-confirm="게시판 &#39;질문&#39; 과(와) 게시글 2개를 모두 삭제할까요?' in r.body)
+    check('CSRF 없는 게시판 삭제는 403', m.post('/admin/boards/%s/delete' % new_no, {}, csrf=False).status == 403)
+    r = m.post('/admin/boards/%s/delete' % new_no, {})
+    check('게시판 삭제: 게시글도 함께 삭제', r.status == 303 and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '0'
+          and q1("SELECT COUNT(*) FROM GC_POST WHERE BOARD_NO = %s" % new_no) == '0'
+          and log_count('게시판 삭제: 질문(#%s), 게시글 2개 함께 삭제' % new_no, 'ADMIN') == 1, r.status)
+    check('삭제한 게시판은 404, 메뉴에서 빠짐', a.get('/board/%s' % new_no).status == 404
+          and ('href="/board/%s"' % new_no) not in a.get('/').body)
+    for p in ['/admin/boards/999999/edit', '/admin/boards/abc/delete']:
+        check('없는 게시판 관리 요청 404: ' + p, m.post(p, {'name': 'x', 'sortOrder': '1'}).status == 404)
+    check('일반 사용자의 게시판 관리 요청은 403', a.get('/admin/boards').status == 403
+          and a.post('/admin/boards/new', {'name': 'x', 'sortOrder': '1'}).status == 403
+          and a.post('/admin/boards/%s/delete' % free_no, {}).status == 403
+          and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % free_no) == '1')
+
+
 # =============================================================================================
 def final_checks():
     print('== 마무리 검사')
@@ -1485,6 +1567,7 @@ try:
     stage7()
     made_no = stage8_users()
     stage8_repos(made_no)
+    stage8_boards()
     final_checks()
 except Exception as e:
     import traceback
