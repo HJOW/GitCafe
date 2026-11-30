@@ -77,6 +77,21 @@ public final class LoginFailDao {
     }
 
     /**
+     * 지정한 ID 의 비밀번호 오입력 기록을 모두 지운다. 사용자를 삭제할 때 쓴다. (대소문자 구분 없음)
+     *
+     * @param conn   DB 연결
+     * @param userId 사용자 ID
+     * @return 지운 기록 수
+     * @throws SQLException 삭제에 실패한 경우
+     */
+    public static int deleteByUserId(Connection conn, String userId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GC_LOGIN_FAIL WHERE USER_ID = ?")) {
+            ps.setString(1, userId);
+            return ps.executeUpdate();
+        }
+    }
+
+    /**
      * 지정한 시각보다 오래된 기록을 지운다.
      *
      * @param conn   DB 연결

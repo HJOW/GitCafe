@@ -1,5 +1,6 @@
 package org.duckdns.hjow.gitcafe.util;
 
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -130,7 +131,7 @@ public final class Validators {
     }
 
     /**
-     * 닉네임 형식을 검사한다. (2~40자, / 와 제어 문자 불가, MASTER 는 마스터 관리자 전용)
+     * 닉네임 형식을 검사한다. (2~40자, / 와 제어 문자, 보이지 않는 문자 불가, MASTER 와 그렇게 보이는 값(전각 등)은 마스터 관리자 전용)
      *
      * @param nickname 검사할 값 (앞뒤 공백을 지운 값)
      * @param master   검사 대상이 마스터 관리자이면 true
@@ -146,7 +147,11 @@ public final class Validators {
         if (hasShellUnsafe(nickname)) {
             return Msg.of("common.validate.nicknameShell");
         }
-        if (!master && nickname.toUpperCase(Locale.ROOT).equals(MASTER_NICKNAME)) {
+        if (hasInvisibleChar(nickname)) {
+            return Msg.of("common.validate.nicknameInvisible");
+        }
+        String folded = Normalizer.normalize(nickname, Normalizer.Form.NFKC).toUpperCase(Locale.ROOT);
+        if (!master && (nickname.toUpperCase(Locale.ROOT).equals(MASTER_NICKNAME) || folded.equals(MASTER_NICKNAME))) {
             return Msg.of("common.validate.nicknameMaster");
         }
         return null;
@@ -332,6 +337,24 @@ public final class Validators {
     private static boolean hasShellUnsafe(String value) {
         for (int i = 0; i < value.length(); i++) {
             if (SHELL_UNSAFE.indexOf(value.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 문자열에 보이지 않거나 다른 글자처럼 보이게 하는 문자가 있는지 확인한다.
+     * 일반 공백(U+0020)이 아닌 공백(줄바꿈 없는 공백, 전각 공백 등)과 서식 문자(폭 없는 공백, 글자 방향 제어 등)를 찾는다.
+     * 다른 사용자인 척하는 닉네임(예: "MASTER" 뒤에 폭 없는 공백)을 막는 데 쓴다.
+     *
+     * @param value 확인할 문자열
+     * @return 그런 문자가 있으면 true
+     */
+    private static boolean hasInvisibleChar(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c != ' ' && Character.isSpaceChar(c)) || Character.getType(c) == Character.FORMAT) {
                 return true;
             }
         }

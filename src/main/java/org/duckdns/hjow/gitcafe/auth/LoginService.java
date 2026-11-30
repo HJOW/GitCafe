@@ -8,6 +8,7 @@ import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.db.UserDao;
 import org.duckdns.hjow.gitcafe.log.DbLogger;
 import org.duckdns.hjow.gitcafe.log.LogType;
+import org.duckdns.hjow.gitcafe.util.Validators;
 
 /**
  * 웹 로그인(ID + 비밀번호)을 판정하는 클래스. 차단 확인, 비밀번호 검증, 잠금 확인, AUTH 로그 기록을 한곳에서 한다.
@@ -66,13 +67,13 @@ public final class LoginService {
         }
         long until = guard.blockedUntil(userId, clientIp);
         if (until > 0) {
-            dbLogger.warn(LogType.AUTH, userId, clientIp, "로그인 차단: 차단 중에 로그인을 시도했습니다.");
+            dbLogger.warn(LogType.AUTH, loggableId(userId), clientIp, "로그인 차단: 차단 중에 로그인을 시도했습니다.");
             return LoginResult.blocked(remainingMinutes(until));
         }
         User user = database.execute(conn -> UserDao.findByUserId(conn, userId));
         if (user == null) {
             PasswordHasher.verifyDummy(password);
-            dbLogger.warn(LogType.AUTH, userId, clientIp, "로그인 실패: 존재하지 않는 ID 입니다.");
+            dbLogger.warn(LogType.AUTH, loggableId(userId), clientIp, "로그인 실패: 존재하지 않는 ID 입니다.");
             return LoginResult.failure(LoginResult.Status.BAD_CREDENTIALS);
         }
         if (!PasswordHasher.verify(password, user.getPwHash(), user.getPwSalt(), user.getPwIterations())) {
@@ -92,6 +93,20 @@ public final class LoginService {
         }
         dbLogger.info(LogType.AUTH, user.getUserId(), clientIp, "로그인 성공");
         return LoginResult.success(user);
+    }
+
+    /**
+     * 확인되지 않은 입력 ID 를 로그에 남길 형태로 바꾼다. ID 칸에 비밀번호를 잘못 붙여 넣은 경우 비밀번호가 로그에 남지 않도록,
+     * ID 형식(영문, 숫자, 언더바 4~40자)에 맞는 값만 그대로 남기고 그 밖에는 길이만 남긴다.
+     *
+     * @param userId 입력된 ID
+     * @return 로그에 남길 값
+     */
+    static String loggableId(String userId) {
+        if (Validators.checkUserId(userId) == null) {
+            return userId;
+        }
+        return "(형식에 맞지 않는 ID, " + (userId == null ? 0 : userId.length()) + "자)";
     }
 
     /**

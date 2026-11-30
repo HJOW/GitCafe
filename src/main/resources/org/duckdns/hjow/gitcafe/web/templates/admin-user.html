@@ -19,23 +19,7 @@
 
 <section class="gc-card" id="password">
   <h2>{{#admin.users.password.title}}</h2>
-  <p class="gc-muted">{{#admin.users.password.help}}</p>
-  {{{passwordAlert}}}
-  <form method="post" action="{{base}}/password" class="gc-form">
-    <input type="hidden" name="_csrf" value="{{csrf}}">
-    <label class="gc-field">
-      <span class="gc-label">{{#admin.users.field.newPassword}}</span>
-      <input type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-      <span class="gc-help">{{#admin.users.help.newPassword}}</span>
-    </label>
-    <label class="gc-field">
-      <span class="gc-label">{{#admin.users.field.newPasswordConfirm}}</span>
-      <input type="password" name="newPasswordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
-    </label>
-    <div class="gc-actions">
-      <button type="submit" class="gc-button">{{#admin.users.password.submit}}</button>
-    </div>
-  </form>
+  {{{passwordSection}}}
 </section>
 
 <section class="gc-card" id="token">

@@ -8,8 +8,8 @@ import java.util.Set;
 import org.duckdns.hjow.gitcafe.GitCafeContext;
 import org.duckdns.hjow.gitcafe.auth.PasswordHash;
 import org.duckdns.hjow.gitcafe.auth.PasswordHasher;
-import org.duckdns.hjow.gitcafe.auth.Session;
 import org.duckdns.hjow.gitcafe.db.Database;
+import org.duckdns.hjow.gitcafe.db.LoginFailDao;
 import org.duckdns.hjow.gitcafe.db.RepoDao;
 import org.duckdns.hjow.gitcafe.db.RepoInfo;
 import org.duckdns.hjow.gitcafe.db.TokenDao;
@@ -241,6 +241,12 @@ public final class AdminUserHandler {
     public void changePassword(HttpRequest request, HttpResponse response) throws Exception {
         User admin = AdminPages.requireMaster(request);
         final User target = loadUser(request);
+        if (target.getUserNo() == admin.getUserNo()) {
+            // 본인 비밀번호는 현재 비밀번호를 확인하는 정보수정 화면에서만 바꾼다. (훔친 세션으로 계정을 빼앗는 것을 막음)
+            Web.flash(request, true, Web.t(request, "admin.users.password.selfRedirect"));
+            response.redirect("/me#password");
+            return;
+        }
         String newPassword = Web.form(request, "newPassword");
         String error = Web.t(request, Validators.checkPassword(newPassword));
         if (error == null && !newPassword.equals(Web.form(request, "newPasswordConfirm"))) {
@@ -252,12 +258,13 @@ public final class AdminUserHandler {
         }
         final PasswordHash hash = PasswordHasher.hash(newPassword);
         context.getDatabase().execute(conn -> Boolean.valueOf(UserDao.updatePassword(conn, target.getUserNo(), hash)));
-        Session session = Web.session(request);
-        String keep = target.getUserNo() == admin.getUserNo() && session != null ? session.getId() : null;
-        int closed = context.getSessionManager().invalidateUser(target.getUserNo(), keep);
-        AdminPages.log(context, request, "사용자 비밀번호 변경: " + target.getUserId());
+        int closed = context.getSessionManager().invalidateUser(target.getUserNo(), null);
+        boolean revoked = "1".equals(Web.form(request, "revokeToken")) && context.getDatabase()
+                .execute(conn -> Boolean.valueOf(TokenDao.revoke(conn, target.getUserNo()))).booleanValue();
+        AdminPages.log(context, request, "사용자 비밀번호 변경: " + target.getUserId() + (revoked ? " (토큰 무효화 함께)" : ""));
         Web.flash(request, false, Web.t(request, "admin.users.flash.passwordChanged")
-                + (closed > 0 ? " " + Web.t(request, "admin.users.flash.sessionsClosed", closed) : ""));
+                + (closed > 0 ? " " + Web.t(request, "admin.users.flash.sessionsClosed", closed) : "")
+                + (revoked ? " " + Web.t(request, "admin.users.flash.tokenRevokedToo") : ""));
         response.redirect(userUrl(target.getUserNo()) + "#password");
     }
 
@@ -325,7 +332,14 @@ public final class AdminUserHandler {
         boolean deleted = false;
         if (owned == 0) {
             try {
-                deleted = db.execute(conn -> Boolean.valueOf(UserDao.delete(conn, target.getUserNo()))).booleanValue();
+                deleted = db.inTransaction(conn -> {
+                    boolean removed = UserDao.delete(conn, target.getUserNo());
+                    if (removed) {
+                        // 같은 ID 로 새 사용자를 만들었을 때 예전 비밀번호 오입력 기록으로 차단되지 않게 한다.
+                        LoginFailDao.deleteByUserId(conn, target.getUserId());
+                    }
+                    return Boolean.valueOf(removed);
+                }).booleanValue();
             } catch (SQLException e) {
                 if (!Database.isForeignKeyViolation(e)) {
                     throw e;
@@ -559,7 +573,7 @@ public final class AdminUserHandler {
                 "createdAt", Dates.format(target.getCreatedAt()),
                 "updatedAt", Dates.format(target.getUpdatedAt()),
                 "profileAlert", Layout.alert(true, profileError),
-                "passwordAlert", Layout.alert(true, passwordError),
+                "passwordSection", passwordSection(request, target, base, csrf, passwordError),
                 "base", base,
                 "csrf", Web.csrfToken(request),
                 "nicknameField", nicknameField,
@@ -571,6 +585,38 @@ public final class AdminUserHandler {
                 "repoSection", repoSection.toString(),
                 "deleteSection", deleteSection.toString()), Web.lang(request));
         AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE) + " - " + target.getUserId(), "", content);
+    }
+
+    /**
+     * 비밀번호 변경 영역 HTML 을 만든다. 관리자 본인이면 정보수정 화면으로 가는 안내를, 아니면 새 비밀번호 폼을 보여준다.
+     * 폼에는 Git 토큰도 함께 무효화하는 선택 칸이 있고 처음에는 선택되어 있다.
+     *
+     * @param request       요청
+     * @param target        관리할 사용자
+     * @param base          사용자 관리 화면 주소
+     * @param csrf          CSRF 숨은 입력칸 HTML
+     * @param passwordError 보여줄 오류 문구. 없으면 null.
+     * @return 비밀번호 변경 영역 HTML
+     */
+    private static String passwordSection(HttpRequest request, User target, String base, String csrf, String passwordError) {
+        User admin = Web.user(request);
+        if (admin != null && admin.getUserNo() == target.getUserNo()) {
+            return "<p>" + AdminPages.t(request, "admin.users.password.selfHelp") + " <a href=\"/me#password\">"
+                    + AdminPages.t(request, "admin.users.password.selfLink") + "</a></p>";
+        }
+        return "<p class=\"gc-muted\">" + AdminPages.t(request, "admin.users.password.help") + "</p>"
+                + Layout.alert(true, passwordError)
+                + "<form method=\"post\" action=\"" + base + "/password\" class=\"gc-form\">" + csrf
+                + "<label class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.users.field.newPassword")
+                + "</span><input type=\"password\" name=\"newPassword\" required minlength=\"8\" maxlength=\"128\""
+                + " autocomplete=\"new-password\"><span class=\"gc-help\">" + AdminPages.t(request, "admin.users.help.newPassword")
+                + "</span></label><label class=\"gc-field\"><span class=\"gc-label\">"
+                + AdminPages.t(request, "admin.users.field.newPasswordConfirm")
+                + "</span><input type=\"password\" name=\"newPasswordConfirm\" required minlength=\"8\" maxlength=\"128\""
+                + " autocomplete=\"new-password\"></label><label class=\"gc-check\"><input type=\"checkbox\" name=\"revokeToken\""
+                + " value=\"1\" checked> " + AdminPages.t(request, "admin.users.password.revokeToken") + "</label>"
+                + "<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">"
+                + AdminPages.t(request, "admin.users.password.submit") + "</button></div></form>";
     }
 
     /**

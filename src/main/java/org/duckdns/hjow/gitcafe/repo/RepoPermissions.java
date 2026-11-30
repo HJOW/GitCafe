@@ -68,7 +68,7 @@ public final class RepoPermissions {
 
     /**
      * 저장소의 소유자를 사용자 ID 로 찾은 사용자로 바꾼다. 새 소유자가 따로 받아 둔 권한 행은 지운다. (소유자는 모든 권한이 있으므로)
-     * 이전 소유자에게는 권한이 남지 않는다. 필요하면 권한을 다시 준다.
+     * 이전 소유자에게는 권한이 남지 않는다. 필요하면 권한을 다시 준다. 잠긴 사용자는 소유자로 지정하지 않는다.
      *
      * @param conn   DB 연결 (트랜잭션 안이어야 한다)
      * @param repo   저장소
@@ -86,6 +86,9 @@ public final class RepoPermissions {
         }
         if (target.getUserNo() == repo.getOwnerNo()) {
             return Msg.of("repo.owner.alreadyOwner");
+        }
+        if (target.isLocked()) {
+            return Msg.of("repo.owner.locked");
         }
         RepoPermDao.delete(conn, repo.getRepoNo(), target.getUserNo());
         if (!RepoDao.updateOwner(conn, repo.getRepoNo(), target.getUserNo())) {

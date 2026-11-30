@@ -1932,6 +1932,80 @@ def stage_i18n_sweep():
 
 
 # =============================================================================================
+def stage_security():
+    print('== 보안 점검에서 나온 수정 사항')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    add_user('sec_user', '보안확인', 'sec@example.com', 'sec-user-pass')
+    sec_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'sec_user'")
+    u = logged_in_client('sec_user', 'sec-user-pass')
+
+    # 다른 사람(마스터)처럼 보이는 닉네임
+    u.get('/me')
+    for nickname, expect in [('MASTER​', '보이지 않는 문자'), ('MASTER ', '보이지 않는 문자'),
+                             ('ＭＡＳＴＥＲ', 'MASTER 는 마스터 관리자 전용'),
+                             ('ab‮cd', '보이지 않는 문자')]:
+        r = u.post('/me/profile', {'nickname': nickname, 'email': 'sec@example.com'})
+        check('닉네임 거부: %r' % nickname, r.status == 200 and expect in r.body, r.status)
+    m.get('/admin/users')
+    r = m.post('/admin/users/new', {'userId': 'sec_two', 'nickname': 'MASTER⁠', 'email': 'sec2@example.com',
+                                    'password': 'sec-two-pass', 'passwordConfirm': 'sec-two-pass'})
+    check('관리자 사용자 생성에서도 닉네임 거부', r.status == 200 and '보이지 않는 문자' in r.body
+          and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_ID = 'sec_two'") == '0', r.status)
+    check('평범한 공백이 든 닉네임은 허용', u.post('/me/profile', {'nickname': '보안 확인', 'email': 'sec@example.com'}).status == 303)
+
+    # ID 칸에 비밀번호를 붙여 넣은 경우
+    login(Client('127.0.0.3'), 'Secret!Pw#42', 'whatever-password')
+    login(Client('127.0.0.3'), 'unknown_id_1', 'whatever-password')
+    check('형식에 맞지 않는 입력 ID 는 로그에 남기지 않음 (길이만)',
+          q1("SELECT COUNT(*) FROM GC_LOG WHERE USER_ID LIKE '%Secret%' OR MESSAGE LIKE '%Secret%'") == '0'
+          and q1("SELECT COUNT(*) FROM GC_LOG WHERE USER_ID = '(형식에 맞지 않는 ID, 12자)'") == '1')
+    check('형식에 맞는 없는 ID 는 그대로 기록', q1("SELECT COUNT(*) FROM GC_LOG WHERE USER_ID = 'unknown_id_1'") == '1')
+    update("DELETE FROM GC_LOGIN_FAIL")
+
+    # 관리자 본인 비밀번호는 관리 화면에서 바꾸지 못함
+    master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
+    hash_before = q1("SELECT PW_HASH FROM GC_USER WHERE IS_MASTER = TRUE")
+    r = m.get('/admin/users/%s' % master_no)
+    check('관리자 본인 화면: 비밀번호 폼 대신 정보수정 안내', 'name="newPassword"' not in r.body and 'href="/me#password"' in r.body)
+    r = m.post('/admin/users/%s/password' % master_no, {'newPassword': 'hijacked-pass', 'newPasswordConfirm': 'hijacked-pass'})
+    check('관리자 본인 비밀번호 변경 요청은 정보수정으로 보내고 바꾸지 않음', r.status == 303 and r.location == '/me#password'
+          and q1("SELECT PW_HASH FROM GC_USER WHERE IS_MASTER = TRUE") == hash_before, r.location)
+    check('관리자 세션 유지, 원래 비밀번호로 로그인', m.get('/').status == 200 and login(Client(), MASTER_ID, MASTER_PW).status == 303)
+
+    # 비밀번호를 바꿀 때 토큰도 무효화
+    u.get('/me')
+    u.post('/me/token', {})
+    r = m.get('/admin/users/%s' % sec_no)
+    check('비밀번호 폼에 토큰 무효화 선택 칸 (처음에 선택됨)', 'name="revokeToken" value="1" checked' in r.body)
+    m.post('/admin/users/%s/password' % sec_no, {'newPassword': 'sec-user-pass2', 'newPasswordConfirm': 'sec-user-pass2'})
+    check('선택하지 않으면 토큰 유지', q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % sec_no) == '1')
+    r = m.post('/admin/users/%s/password' % sec_no, {'newPassword': 'sec-user-pass3', 'newPasswordConfirm': 'sec-user-pass3',
+                                                    'revokeToken': '1'})
+    check('선택하면 토큰도 무효화, 안내와 로그', r.status == 303 and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % sec_no) == '0'
+          and 'Git 토큰도 무효화했습니다' in m.get(r.location.split('#')[0]).body
+          and log_count('사용자 비밀번호 변경: sec_user (토큰 무효화 함께)', 'ADMIN') == 1, r.status)
+
+    # 잠긴 사용자는 소유자로 지정할 수 없음
+    m.post('/repo/new', {'repoId': 'sec_repo', 'name': 'sec repo', 'description': ''})
+    m.post('/admin/users/%s/lock' % sec_no, {})
+    r = m.post('/admin/repos/sec_repo/owner', {'ownerId': 'sec_user'})
+    check('잠긴 사용자에게 소유자 변경 거부', r.status == 200 and '잠긴 사용자는 소유자로 지정할 수 없습니다' in r.body
+          and q1("SELECT OWNER_NO FROM GC_REPO WHERE REPO_ID = 'sec_repo'") == master_no, r.status)
+    m.post('/admin/users/%s/unlock' % sec_no, {})
+    m.post('/admin/repos/sec_repo/delete', {})
+
+    # 사용자를 지우면 비밀번호 오입력 기록도 지움
+    for i in range(2):
+        login(Client('127.0.0.2'), 'sec_user', 'wrong-password')
+    check('삭제 전 오입력 기록', q1("SELECT COUNT(*) FROM GC_LOGIN_FAIL WHERE USER_ID = 'sec_user'") == '2')
+    m.get('/admin/users/%s' % sec_no)
+    r = m.post('/admin/users/%s/delete' % sec_no, {})
+    check('사용자 삭제 시 오입력 기록도 삭제', r.status == 303 and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_ID = 'sec_user'") == '0'
+          and q1("SELECT COUNT(*) FROM GC_LOGIN_FAIL WHERE USER_ID = 'sec_user'") == '0', r.status)
+    update("DELETE FROM GC_LOGIN_FAIL")
+
+
+# =============================================================================================
 def final_checks():
     print('== 마무리 검사')
     check('ERROR 로그 없음', log_count('%', 'ERROR') == 0, q("SELECT MESSAGE FROM GC_LOG WHERE LOG_TYPE='ERROR'"))
@@ -1950,6 +2024,7 @@ try:
     stage8_logs()
     stage_i18n()
     stage_i18n_sweep()
+    stage_security()
     final_checks()
 except Exception as e:
     import traceback
