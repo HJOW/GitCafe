@@ -1,0 +1,20 @@
+<section class="gc-card gc-narrow">
+  <h1>로그인</h1>
+  {{{alert}}}
+  <form method="post" action="/login" class="gc-form">
+    <input type="hidden" name="_csrf" value="{{csrf}}">
+    <input type="hidden" name="next" value="{{next}}">
+    <label class="gc-field">
+      <span class="gc-label">ID</span>
+      <input type="text" name="userId" value="{{userId}}" required maxlength="40" autocomplete="username" autofocus>
+    </label>
+    <label class="gc-field">
+      <span class="gc-label">비밀번호</span>
+      <input type="password" name="password" required maxlength="128" autocomplete="current-password">
+    </label>
+    <div class="gc-actions">
+      <button type="submit" class="gc-button">로그인</button>
+    </div>
+  </form>
+  <p class="gc-muted gc-small">계정은 관리자가 만들어 줍니다. 계정이 없으면 관리자에게 문의해 주세요.</p>
+</section>

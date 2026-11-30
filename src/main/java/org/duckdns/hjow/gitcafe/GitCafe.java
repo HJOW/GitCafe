@@ -97,8 +97,8 @@ public final class GitCafe {
                     ? "localhost" : config.getBindAddress();
             LOG.info(NAME + " 시작 완료. 브라우저에서 http://" + host + ":" + server.getPort()
                     + "/ 로 접속하세요. (종료: Ctrl+C)");
-            if (!database.isSchemaReady()) {
-                LOG.info("아직 초기설정 전입니다.");
+            if (!context.getInitialSetup().isComplete()) {
+                LOG.info("아직 초기설정 전입니다. 브라우저로 접속해 마스터 관리자 계정을 만들어 주세요.");
             }
         } catch (Throwable e) {
             LOG.log(Level.SEVERE, NAME + " 시작 실패: " + e.getMessage(), e);

@@ -110,6 +110,70 @@ public final class Database {
     }
 
     /**
+     * 연결을 하나 빌려 작업을 수행하고 반납한다. 연결은 자동 커밋 상태이다.
+     *
+     * <p>사용법: {@code User user = database.execute(conn -> UserDao.findByUserId(conn, id));}</p>
+     *
+     * @param <T>  작업 결과의 타입
+     * @param work 수행할 작업
+     * @return 작업 결과
+     * @throws SQLException 연결을 얻지 못했거나 작업에 실패한 경우
+     */
+    public <T> T execute(SqlWork<T> work) throws SQLException {
+        try (Connection conn = getConnection()) {
+            return work.run(conn);
+        }
+    }
+
+    /**
+     * 연결을 하나 빌려 하나의 트랜잭션으로 작업을 수행한다.
+     * 작업이 정상적으로 끝나면 커밋하고, 예외가 나면 롤백한 뒤 예외를 그대로 던진다.
+     *
+     * @param <T>  작업 결과의 타입
+     * @param work 수행할 작업
+     * @return 작업 결과
+     * @throws SQLException 연결을 얻지 못했거나 작업 또는 커밋에 실패한 경우
+     */
+    public <T> T inTransaction(SqlWork<T> work) throws SQLException {
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            boolean committed = false;
+            try {
+                T result = work.run(conn);
+                conn.commit();
+                committed = true;
+                return result;
+            } finally {
+                if (!committed) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException e) {
+                        LOG.log(Level.WARNING, "트랜잭션을 롤백하지 못했습니다.", e);
+                    }
+                }
+                // 연결 풀에 반납하기 전에 기본 상태(자동 커밋)로 되돌린다.
+                conn.setAutoCommit(true);
+            }
+        }
+    }
+
+    /**
+     * 예외가 고유 제약(UNIQUE, PRIMARY KEY) 위반 때문에 생긴 것인지 확인한다.
+     * 중복 검사 직후 다른 요청이 같은 값을 먼저 등록한 경우를 알아내는 데 쓴다.
+     *
+     * @param e 확인할 예외
+     * @return 고유 제약 위반이면 true
+     */
+    public static boolean isUniqueViolation(SQLException e) {
+        for (SQLException current = e; current != null; current = current.getNextException()) {
+            if ("23505".equals(current.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * GitCafe 테이블이 만들어져 있는지 확인한다. 초기설정 전에는 false 이다.
      *
      * @return 테이블이 있으면 true. DB 가 닫혀 있거나 확인에 실패하면 false.

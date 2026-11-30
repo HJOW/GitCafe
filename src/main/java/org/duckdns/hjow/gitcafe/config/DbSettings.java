@@ -101,6 +101,25 @@ public final class DbSettings {
     }
 
     /**
+     * 모든 설정 항목({@link SettingKey})의 기본값을 설정 테이블에 저장한다. 이미 저장된 값은 기본값으로 덮어쓴다.
+     * 초기설정 트랜잭션 안에서 호출한다. 호출한 뒤에는 {@link #clearCache()} 로 메모리 값을 비워야 한다.
+     *
+     * @param conn DB 연결 (호출한 쪽이 커밋한다)
+     * @throws SQLException 저장에 실패한 경우
+     */
+    public static void writeDefaults(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "MERGE INTO GC_SETTING (SETTING_KEY, SETTING_VALUE) KEY (SETTING_KEY) VALUES (?, ?)")) {
+            for (SettingKey key : SettingKey.values()) {
+                ps.setString(1, key.getKey());
+                ps.setString(2, String.valueOf(key.getDefaultValue()));
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /**
      * 메모리에 보관한 값을 모두 버린다. 다음에 읽을 때 DB 에서 다시 조회한다.
      * DB 를 직접 고친 뒤나 초기설정 직후에 호출한다.
      */

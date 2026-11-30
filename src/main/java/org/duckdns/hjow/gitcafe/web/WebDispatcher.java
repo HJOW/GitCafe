@@ -20,7 +20,7 @@ import org.duckdns.hjow.gitcafe.log.DbLogger;
  * <ol>
  *   <li>공통 응답 헤더를 지정한다. (캐시 금지, MIME 추측 금지, 프레임 삽입 금지 등)</li>
  *   <li>등록된 필터를 순서대로 실행한 뒤 최종 핸들러(라우터)를 호출한다.</li>
- *   <li>{@link HttpException} 이 올라오면 해당 상태 코드의 오류 화면을 보낸다.</li>
+ *   <li>{@link HttpException} 이 올라오면 해당 상태 코드의 오류 화면을 보낸다. 500 이상(503 제외)이면 오류로도 기록한다.</li>
  *   <li>그 밖의 예외가 올라오면 파일 로그와 DB 로그(유형 ERROR)에 기록하고 500 오류 화면을 보낸다.</li>
  * </ol>
  *
@@ -30,6 +30,14 @@ public final class WebDispatcher implements HttpHandler {
 
     /** 로그인한 사용자의 ID 를 요청에 담아 둘 때 쓰는 속성 이름. 오류 로그에 사용자 ID 를 남기는 데 쓴다. */
     public static final String ATTR_USER_ID = "gitcafe.userId";
+
+    /**
+     * 모든 응답에 넣는 Content-Security-Policy 값.
+     * 스크립트, 스타일, 폼 전송은 GitCafe 자신에게만 허용하고, 이미지는 README 의 외부 이미지를 위해 http/https 를 허용한다.
+     */
+    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self';"
+            + " img-src 'self' data: http: https:; object-src 'none'; base-uri 'none'; form-action 'self';"
+            + " frame-ancestors 'none'";
 
     /** 이 클래스의 로거. */
     private static final Logger LOG = Logger.getLogger(WebDispatcher.class.getName());
@@ -85,7 +93,8 @@ public final class WebDispatcher implements HttpHandler {
             for (String name : e.getHeaders().names()) {
                 response.setHeader(name, e.getHeaders().getFirst(name));
             }
-            if (e.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR) {
+            // 503 은 초기설정 전처럼 의도적으로 내보내는 응답이므로 오류로 기록하지 않는다.
+            if (e.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR && e.getStatus() != HttpStatus.SERVICE_UNAVAILABLE) {
                 logError(request, e);
             }
             errorPages.send(request, response, e.getStatus(), e.getMessage());
@@ -118,6 +127,9 @@ public final class WebDispatcher implements HttpHandler {
         response.setHeader("X-Frame-Options", "DENY");
         // 다른 사이트로 이동할 때 GitCafe 의 주소가 넘어가지 않게 한다.
         response.setHeader("Referrer-Policy", "same-origin");
+        // 스크립트와 스타일은 GitCafe 의 정적 파일만 쓰게 한다. 저장소 README 등에 섞여 들어온 코드가 실행되지 않게 하는
+        // 이중 방어이다. 그래서 화면 HTML 에 인라인 스크립트(onclick 등)와 style 속성을 쓰면 안 된다.
+        response.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
     }
 
     /**

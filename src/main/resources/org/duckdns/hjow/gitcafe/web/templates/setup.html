@@ -1,0 +1,26 @@
+<section class="gc-card gc-narrow">
+  <h1>GitCafe 초기설정</h1>
+  <p>GitCafe 를 처음 실행했습니다. 서버를 관리할 마스터 관리자 계정을 만들어 주세요.</p>
+  <p class="gc-muted">마스터 관리자의 닉네임은 MASTER 로 정해집니다. 이메일은 로그인한 뒤 정보수정 화면에서 등록할 수 있습니다.</p>
+  {{{alert}}}
+  <form method="post" action="/setup" class="gc-form">
+    <input type="hidden" name="_csrf" value="{{csrf}}">
+    <label class="gc-field">
+      <span class="gc-label">관리자 ID</span>
+      <input type="text" name="userId" value="{{userId}}" required minlength="4" maxlength="40" pattern="[A-Za-z0-9_]+" autocomplete="username" autofocus>
+      <span class="gc-help">영문, 숫자, 언더바(_)만 써서 4자 이상 40자 이하</span>
+    </label>
+    <label class="gc-field">
+      <span class="gc-label">비밀번호</span>
+      <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+      <span class="gc-help">8자 이상 128자 이하</span>
+    </label>
+    <label class="gc-field">
+      <span class="gc-label">비밀번호 확인</span>
+      <input type="password" name="passwordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
+    </label>
+    <div class="gc-actions">
+      <button type="submit" class="gc-button">마스터 관리자 만들기</button>
+    </div>
+  </form>
+</section>

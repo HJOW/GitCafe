@@ -245,6 +245,40 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * `/git/` 로 시작하는 주소의 오류는 HTML 화면이 아니라 한 줄짜리 텍스트로 응답한다. (git 클라이언트용)
 * 오류 화면에는 상태 코드와 안내 문구만 보여주고 예외 내용은 넣지 않는다. 예외는 파일 로그와 DB 로그(ERROR)에만 남긴다.
 
+## 2.7 단계 3 을 구현하면서 정한 사항
+코드에 이미 반영되어 있다.
+
+### 비밀번호 / 로그인
+* PBKDF2WithHmacSHA256 반복 횟수는 **120,000** 이다. (`PasswordHasher.ITERATIONS`) 이 PC 에서 1회 약 0.3~0.4초(Java 25)가 걸린다.
+  반복 횟수는 사용자별로 저장하므로 나중에 올려도 기존 비밀번호를 그대로 검증할 수 있다.
+* 비밀번호 길이는 8자 이상 **128자 이하**이다. (해시 계산 시간이 지나치게 늘지 않게 최대 길이를 두었다)
+* 존재하지 않는 ID 로 로그인하면 가짜 해시 검증을 한 번 해서 응답 시간으로 ID 존재 여부를 알 수 없게 한다.
+  화면 문구도 "ID 또는 비밀번호가 올바르지 않습니다" 로 같다.
+* **차단 규칙**: 판정 시간(기본 5분) 안에 정해진 횟수(기본 5회)만큼 틀리면, **마지막으로 틀린 시각부터** 같은 시간(기본 5분) 동안 차단한다.
+  ID 기준과 IP 기준을 각각 판정하고 하나라도 걸리면 차단한다.
+  * 차단 중에 들어온 시도는 비밀번호를 확인하지 않고, 오입력으로 기록하지도 않는다. (AUTH 로그에는 남긴다)
+  * 존재하지 않는 ID 로 틀린 경우는 기록하지 않는다. (AGENTS.md) 그래서 IP 기준 차단에도 들어가지 않는다.
+  * 로그인에 성공해도 오입력 기록을 지우지 않는다. 기록은 3일 지나면 지운다. (오입력이 새로 기록될 때 함께 정리)
+* 잠긴 사용자라는 사실은 **비밀번호가 맞을 때만** 알린다. 비밀번호가 틀리면 일반 실패 문구를 보여준다.
+* 로그인 화면은 `next` 값(로그인 전에 열려던 주소)을 받는다. 이 서버 안의 주소(`/` 로 시작, `//` 아님, 출력 가능한 ASCII)만 따르고 나머지는 `/` 로 보낸다.
+* 초기설정이 끝나면 자동으로 로그인하지 않고 `/login?m=setup` 으로 보내 완료 안내를 보여준다.
+
+### 세션 / CSRF
+* 세션 쿠키 이름은 `GCSESSION`, 값은 64자 16진수 난수이다. 만료는 **마지막 요청 시각** 기준이며, 만료된 세션은 1분마다 정리한다.
+* 세션에는 사용자 일련번호만 둔다. 사용자 정보는 **요청마다 DB 에서 다시 읽고**, 사용자가 삭제되었거나 잠겼으면 그 자리에서 세션을 끊는다.
+* CSRF 토큰: 로그인 후에는 세션마다 만든 토큰, 로그인 전(로그인, 초기설정 화면)에는 `GCCSRF` 쿠키의 난수를 쓴다. (서버 메모리를 쓰지 않는 이중 제출 방식)
+  폼 필드 이름은 `_csrf` 이다. `/git/` 와 `/static/` 은 검사하지 않는다.
+* 로그아웃은 **POST `/logout` 만** 받는다. (다른 사이트의 링크 하나로 로그아웃되지 않게)
+* 필터 순서: `SetupFilter` → `SessionFilter` → `LoginRequiredFilter` → `CsrfFilter`.
+  로그인 없이 쓸 수 있는 주소는 `/login`, `/setup`, `/static/`, `/git/` 이다. (`/git/` 은 단계 6 에서 Basic 인증을 한다)
+* 초기설정 전에는 모든 화면 요청을 `/setup` 으로 보낸다. `/git/` 은 503 텍스트로 응답하고, 이 503 은 오류 로그로 남기지 않는다.
+
+### 화면 공통
+* 모든 응답에 `Content-Security-Policy` 헤더를 넣는다. (스크립트, 스타일은 GitCafe 정적 파일만 허용)
+  **화면 HTML 에 인라인 스크립트(`<script>...</script>`, `onclick` 등)와 `style` 속성을 쓰면 안 된다.**
+  동작은 `static/js/gitcafe.js` 에서 연결한다. (예: 폼에 `data-confirm="문구"` 를 붙이면 제출 전에 확인 창을 띄운다)
+* POST 처리 후 다음 화면에 한 번 보여줄 안내 문구는 `Web.flash(request, 오류여부, 문구)` 로 세션에 넣는다. `Layout.page` 가 본문 위에 보여준다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
@@ -264,16 +298,20 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 기본 패키지: `org.duckdns.hjow.gitcafe` (pom.xml 의 groupId 기준). 소스는 `src/main/java` 아래에 있다.
 | 패키지 | 역할 | 상태 |
 |---|---|---|
-| `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` | 구현됨 |
-| `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정) | 구현됨 |
-| `.db` | `Database`(H2 연결 풀), `Schema`(DDL). DAO 는 이후 단계에서 추가 | 일부 구현 |
+| `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` (설정, DB, 로그, 세션, 로그인 등 공유 객체) | 구현됨 |
+| `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
+| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`)와 행 객체(`User`, `Board`) | 단계별 추가 |
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
 | `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
-| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, 화면 핸들러 | 뼈대만 구현 |
-| `.web.view` | `Template`, `PageRenderer`(레이아웃), `Html`(이스케이프) | 구현됨 |
-| `.util` | `IoUtil`. 검증, 문자열 유틸은 이후 단계에서 추가 | 일부 구현 |
-| `.auth` | 비밀번호 해시, 세션, CSRF, 로그인 실패 차단, 토큰 | 단계 3 |
+| `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
+| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀), `Web`(요청 도우미), 필터 4개, `HomeHandler` | 단계별 추가 |
+| `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
+| `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프) | 구현됨 |
+| `.util` | `IoUtil`, `Validators`(입력 규칙) | 구현됨 |
 | `.git` | JGit 연동 (저장소 생성/삭제, Smart HTTP 처리, 트리/파일 조회) | 단계 5, 6 |
+
+DB 작업은 DAO 의 static 메소드에 연결을 넘겨 호출한다: `User u = database.execute(conn -> UserDao.findByUserId(conn, id));`
+여러 작업을 한 트랜잭션으로 묶으려면 `database.inTransaction(conn -> { ...; return null; })` 를 쓴다. (예외가 나면 롤백)
 
 화면 HTML 은 외부 템플릿 엔진 없이, 클래스패스의 HTML 조각 파일에 값을 치환하는 단순 방식으로 만든다.
 CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안 함)
@@ -358,14 +396,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] 공통 오류 화면 (403, 404, 500) 및 ERROR 로그 연동
 
 ## 단계 3. 인증 / 세션 / 초기설정
-- [ ] 비밀번호 해시 (PBKDF2WithHmacSHA256 + salt)
-- [ ] 세션 관리 (메모리, 만료 시간 설정 반영)
-- [ ] CSRF 토큰 발급/검증
-- [ ] 초기설정 화면 및 처리 (테이블 생성, 마스터 계정 생성, 기본 게시판 생성, 기본 설정값 저장)
-- [ ] 로그인 / 로그아웃
-- [ ] 로그인 실패 기록 및 ID 기준, IP 기준 차단 (설정값 반영)
-- [ ] 잠긴 사용자 로그인 차단
-- [ ] AUTH 로그 기록
+- [x] 비밀번호 해시 (PBKDF2WithHmacSHA256 + salt)
+- [x] 세션 관리 (메모리, 만료 시간 설정 반영)
+- [x] CSRF 토큰 발급/검증
+- [x] 초기설정 화면 및 처리 (테이블 생성, 마스터 계정 생성, 기본 게시판 생성, 기본 설정값 저장)
+- [x] 로그인 / 로그아웃
+- [x] 로그인 실패 기록 및 ID 기준, IP 기준 차단 (설정값 반영)
+- [x] 잠긴 사용자 로그인 차단
+- [x] AUTH 로그 기록
 
 ## 단계 4. 대시보드 공통 / 정보수정
 - [ ] 공통 레이아웃 (상단 네비게이션 바: 닉네임, 로그아웃, 1레벨 메뉴, 2레벨 펼침)
@@ -427,21 +465,15 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 2 완료)
-* **단계 1, 2 의 코드가 `src/main/java` 에 있다.** Java 파일 42개, 약 5,800줄이다. 구성은 4.1 절의 표를 본다.
-  화면 리소스(템플릿 3개, CSS 1개)는 `src/main/resources` 에 있다.
-* **디렉토리 구조를 Maven 표준으로 바꿨다.** (1.1 절) 처음에는 `src` 바로 아래에 소스와 리소스를 함께 두었다가 옮긴 것이다.
-  * 옮기면서 리소스의 클래스패스 경로에서 `resources` 단계를 뺐다: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
-    (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`)
-  * `pom.xml` 에서 `<sourceDirectory>src</sourceDirectory>` 를 지우고 리소스 디렉토리를 `src/main/resources` 로 지정했다.
-  * Eclipse 의 `.classpath` 도 새 구조(`src/main/java`, `src/main/resources`, `src/test/java`)로 고쳤다.
-    Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
-* **통합 테스트가 저장소에 들어 있다.** (6.2 절의 "통합 테스트" 참고)
-* 프로그램을 실행하면 HTTP 서버가 뜨고 `/` 에 임시 첫 화면이 나온다. 아직 초기설정, 로그인, 저장소 기능은 없다.
-  * `HomeHandler` 는 "서버 동작 중" 을 보여주는 **임시 화면**이다. 단계 3 에서 초기설정/로그인 흐름으로, 단계 4 에서 로그인 직후 화면으로 바꾼다.
-  * `WebApplication.registerFilters` 는 비어 있다. 단계 3 에서 초기설정 확인, 세션, CSRF 필터를 넣는다.
-  * 테이블은 아직 아무도 만들지 않는다. `Schema` 와 `Database.createSchema()` 만 준비되어 있고, 호출은 단계 3 의 초기설정 처리에서 한다.
-* 커밋 상태: 단계 2 까지 커밋되어 있다(`a08482c 최초 커밋 (단계 2까지 진행)`). README.md, README.ko.md 와 이 문서의 변경은 아직 커밋하지 않았다.
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 3 완료)
+* **단계 3 (인증 / 세션 / 초기설정) 까지 끝났다.** 단계마다 커밋한다. (단계 3 커밋: "단계 3 완료 ...")
+  * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
+  * 로그인하면 `/` 에 **임시 홈 화면**("○○ 님, 환영합니다")과 상단 바(닉네임, 로그아웃 버튼)가 나온다.
+    메뉴(저장소, 저장소 생성, 커뮤니티, 정보수정, 관리)와 공지사항 표시는 단계 4 에서 `Layout.navigation` 과 `HomeHandler` 에 넣는다.
+  * 정해진 사항은 2.7 절, 패키지 구성은 4.1 절에 있다.
+* 소스 구조는 Maven 표준(1.1 절)이다. 리소스의 클래스패스 경로: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
+  (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`). Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
+* **통합 테스트가 두 벌 있다.** 기반/HTTP 서버용(`run-integration-tests.sh`)과 웹 화면용(`run-web-tests.sh`). (6.2 절)
 * **소개 문서 `README.md`(영어)와 `README.ko.md`(한국어)를 작성했다.** (2026-11-30)
   * 두 문서의 맨 위에 서로 이동하는 언어 링크가 있다. 내용은 같게 유지한다.
   * 아직 만들지 않은 기능은 "목표 기능" 으로 소개하고, 맨 위의 "현재 상태: 개발 초기 단계" 안내와
@@ -454,6 +486,20 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
+
+### 단계 3 검증 결과
+웹 화면 테스트(`run-web-tests.sh`)를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행했다. 두 런타임 모두 전부 통과했다.
+기존 통합 테스트(`run-integration-tests.sh`)도 다시 실행해 통과를 확인했다. javadoc 경고 0건, `com.sun` 사용 없음.
+* 단위 검사 (39개 항목, `WebProbe`): 해시 형식과 검증, salt 가 매번 다른지, 토큰 형식, 입력 규칙(ID, 비밀번호, 닉네임, 이메일, 저장소 이름/설명),
+  차단 시각 계산, 가짜 시계로 세션 만료(마지막 요청 기준, 1분마다 정리, 사용자 세션 일괄 종료),
+  초기설정(한 번만, 마스터/게시판/설정값), 가짜 시계로 DB 기반 차단(ID 기준, IP 기준, 풀리는 시각, 설정 변경 즉시 반영, 3일 지난 기록 정리)
+* 웹 화면 검사 (67개 항목, `web_test.py`): 초기설정 전 이동 규칙, CSRF 쿠키와 토큰(없음/틀림/다른 브라우저 것 거부), CSP 헤더,
+  입력 오류 안내와 이스케이프, 실패한 초기설정은 테이블을 만들지 않음, 초기설정 결과(테이블 9개, 마스터, 게시판, 설정, ADMIN 로그),
+  로그인 전 이동(next 포함), 비밀번호 5회 오류 차단과 차단 중 시도, **127.0.0.1 / 127.0.0.2 / 127.0.0.3 세 IP 로 ID 기준과 IP 기준 차단을 따로 확인**,
+  없는 ID 는 차단 안 함, 설정 변경 즉시 반영, 로그인 성공(next, 외부 주소 무시, 쿠키 속성), 위조 세션 쿠키,
+  로그아웃(CSRF, GET 405, 재사용 불가), 로그인 중 잠금, 잠긴 사용자 안내, AUTH 로그, ERROR 로그 없음
+* 홈 디렉토리에 `.gitcafe` 외의 파일이 생기지 않았고, 파일 로그에 SEVERE 가 없다.
+* 해시 1회 시간: Java 25 약 0.3~0.4초. Java 8 은 첫 호출(클래스 초기화의 가짜 해시 포함)이 약 1.1초였다.
 
 ### 단계 1, 2 검증 결과
 통합 테스트(6.2 절)를 **Java 8(1.8.0_202)과 Java 21 양쪽에서** 실행했다. 두 런타임 모두 전부 통과했다. 디렉토리 구조를 바꾼 뒤에도 다시 실행해 통과를 확인했다.
@@ -478,35 +524,42 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 요청 본문을 보내다 멈춘 클라이언트가 60초 뒤 끊기는지는 시간 관계로 확인하지 않았다. (15초 keep-alive 대기 종료는 확인함)
 
 ## 6.2 개발 환경
-* 기본 JDK: Temurin 21 (`javac 21`). Java 8 용 JDK 도 설치되어 있다.
-  (`C:\Program Files\Java\jdk1.8.0_202`, `C:\Program Files\Java\jdk8u432-b06`)
-* Maven 3.8.8 (`C:\Apps\Maven`). 의존성은 Maven 로컬 저장소에 받아져 있다.
+작업 PC 가 바뀔 수 있다. 단계 3 부터 쓴 PC 의 환경은 다음과 같다. (단계 0 ~ 2 는 Temurin 21, Maven 3.8.8(`C:\Apps\Maven`), Python 3.12 인 PC 에서 했다)
+* 기본 JDK: Azul Zulu 25 (`C:\Program Files\Java\zuu25`).
+  **Java 8 검증에는 `C:\Program Files\Java\jdk1.8.0_202` 를 쓴다.** (사용자 지정)
+* Maven 3.8.9 (`C:\Tools\Maven`). 의존성과 플러그인(maven-shade-plugin 3.6.0 포함)이 Maven 로컬 저장소에 받아져 있어 `mvn -o package` 로 오프라인 빌드가 된다.
 * 빌드: `mvn package` 로 `target/gitcafe.jar` 를 만든다. JDK 8 로 빌드하려면 `JAVA_HOME` 을 JDK 8 경로로 지정한다.
   실행은 `java -jar target/gitcafe.jar` 이다.
-* git 2.45.2 (Git for Windows). 실제 git 클라이언트 테스트에 사용한다. 서버 구현은 시스템 git 을 쓰지 않는다.
+* git (Git for Windows, `/mingw64/bin/git`). 실제 git 클라이언트 테스트에 사용한다. 서버 구현은 시스템 git 을 쓰지 않는다.
 * 셸: Windows. PowerShell 과 Git Bash 를 모두 쓸 수 있다.
-* Python 3.12.4 가 있다. **명령은 `python` 을 쓴다.** `python3` 은 이 PC 에서 Microsoft Store 안내용 빈 실행 파일이라 아무 일도 하지 않는다.
+* Python 3.13 (`C:\Program Files\Python\313`). **명령은 `python` 을 쓴다.** (`python3` 이 Microsoft Store 안내용 빈 실행 파일인 PC 가 있다)
 
 ### 통합 테스트
 * 구성
   | 파일 | 역할 |
   |---|---|
-  | `src/test/java/org/duckdns/hjow/gitcafe/IntegrationProbe.java` | 기동하면서 설정, DB, 로그 기능을 검사하고(28개 항목), 운영 코드의 HTTP 서버에 테스트용 주소를 등록해 띄운다 |
+  | `src/test/java/org/duckdns/hjow/gitcafe/IntegrationProbe.java` | (기반/HTTP 서버) 기동하면서 설정, DB, 로그 기능을 검사하고(28개 항목), 운영 코드의 HTTP 서버에 테스트용 주소를 등록해 띄운다 |
   | `src/test/scripts/run-integration-tests.sh` | 위 프로그램을 임시 홈으로 실행하고, curl 검사(20개 항목)와 원시 소켓 검사를 돌린 뒤 결과를 요약한다 |
   | `src/test/scripts/raw_http_test.py` | 비정상 요청, 한글 입력, 연결 유지 등을 원시 소켓으로 검사한다 (43개 항목, `slow` 를 주면 44개) |
+  | `src/test/java/org/duckdns/hjow/gitcafe/WebProbe.java` | (웹 화면) 직접 호출 단위 검사(가짜 시계 포함)를 한 뒤, 운영 코드와 똑같이 조립한 웹 화면을 띄운다. 테스트용 `/__probe/` 주소(DB 조회/변경, 설정 변경, 사용자 추가, 세션 수)를 웹 화면 바깥에 덧붙인다 |
+  | `src/test/scripts/run-web-tests.sh` | `WebProbe` 를 임시 홈으로 실행하고 `web_test.py` 를 돌린 뒤, 정상 종료, 홈 디렉토리 오염, 파일 로그 SEVERE 를 확인한다 |
+  | `src/test/scripts/web_test.py` | 브라우저처럼 쿠키와 CSRF 토큰을 관리하며 화면 기능을 단계별 함수(`stage3()` ...)로 검사한다 |
 * 실행 방법 (Git Bash, 프로젝트 루트에서)
   ```
   mvn package
-  bash src/test/scripts/run-integration-tests.sh                                                      # PATH 의 java (Java 21)
+  bash src/test/scripts/run-integration-tests.sh                                                      # PATH 의 java
   bash src/test/scripts/run-integration-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java" 18081 slow   # Java 8, 느린 검사 포함
+  bash src/test/scripts/run-web-tests.sh                                                              # PATH 의 java, 포트 18082
+  bash src/test/scripts/run-web-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                # Java 8
   ```
-  인자는 순서대로 java 실행 파일, 포트(기본 18081), `slow`(15초가 걸리는 keep-alive 대기 검사 포함)이다.
   모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
-* 필요한 도구: bash, curl, python. 임시 파일은 모두 `target/it-work` 아래에만 만든다.
+* 필요한 도구: bash, curl, python. 임시 파일은 `target/it-work`, `target/web-work` 아래에만 만든다.
 * **`mvn test` 로는 실행되지 않는다.** JUnit 같은 테스트 라이브러리를 쓰지 않았기 때문이다. (라이브러리 추가는 사용자 승인이 필요하다)
   그래서 `mvn package` 는 테스트 코드를 컴파일만 하고, 실행은 위 스크립트로 따로 한다.
-* 새 기능을 만들면 `IntegrationProbe` 에 검사 항목이나 테스트용 주소를 추가하고, 스크립트에 호출을 추가한다.
-  기능을 고친 뒤에는 Java 8 과 Java 21 양쪽으로 실행해 본다.
+* 새 화면 기능을 만들면 `web_test.py` 에 단계 함수(`stage4()` 등)를 추가하고 아래쪽 실행 목록에 넣는다.
+  시간이 걸리는 동작은 `WebProbe.unitChecks` 에서 가짜 시계로 검사한다. 기능을 고친 뒤에는 Java 8 과 최신 Java 양쪽으로 실행해 본다.
+* `web_test.py` 는 접속자 IP 기준 차단을 보려고 127.0.0.2, 127.0.0.3 을 출발 주소로 쓴다. (Windows 에서 동작 확인함)
+  비밀번호 오류 검사 뒤에는 `GC_LOGIN_FAIL` 을 비워 다음 검사가 차단되지 않게 한다.
 
 ### 테스트할 때 지킬 것
 * **실제 홈 폴더의 `~/.gitcafe` 를 건드리지 않는다.** JVM 옵션 `-Duser.home=<임시 디렉토리>` 를 주면 그 아래에 `.gitcafe` 가 만들어진다.
@@ -518,12 +571,13 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 3 (인증 / 세션 / 초기설정)
-   * `.auth` 패키지: 비밀번호 해시(PBKDF2WithHmacSHA256, `GC_USER` 의 PW_HASH / PW_SALT / PW_ITERATIONS), 세션, CSRF, 로그인 실패 차단
-   * 사용자 DAO (`.db`)
-   * 필터: 초기설정 전이면 `/setup` 으로, 로그인 전이면 `/login` 으로 보낸다. `/static/` 과 `/git/` 은 예외로 둔다.
-   * 초기설정 처리: `Database.createSchema()` → 마스터 계정 생성 → 기본 게시판 2개 생성 → 기본 설정값 저장 → `DbSettings.clearCache()`
-   * 설정값은 `DbSettings.getInt(SettingKey.LOGIN_FAIL_MAX_COUNT)` 등으로 읽는다.
+1. 단계 4 (대시보드 공통 / 정보수정)
+   * `Layout.navigation` 에 1레벨 메뉴(저장소, 저장소 생성, 커뮤니티, 정보수정, 관리)와 2레벨 펼침을 넣는다.
+     CSP 때문에 인라인 스크립트를 쓸 수 없으므로 펼침은 `<details>` 와 `gitcafe.js` 로 만든다.
+   * `HomeHandler` 를 공지사항(시스템 게시판)의 최근 게시글을 보여주는 화면으로 바꾼다. (`BoardDao.findSystemBoard`)
+   * 정보수정 화면(`/me`), 토큰(`GC_TOKEN`), git 설정 안내 명령 (1.5 절)
+2. 단계 5 (저장소 웹), JGit 이 `~/.gitcafe` 밖의 파일(`~/.gitconfig`, `~/.config/jgit`)을 읽거나 쓰고
+   시스템 설정 경로를 찾으려 외부 `git` 을 실행하지 않도록 GitCafe 전용 `SystemReader` 를 넣어야 한다. (확인함: JGit 5.13 기본 동작)
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

@@ -8,6 +8,9 @@ import org.duckdns.hjow.gitcafe.http.HttpFilter;
 import org.duckdns.hjow.gitcafe.http.HttpHandler;
 import org.duckdns.hjow.gitcafe.http.Router;
 import org.duckdns.hjow.gitcafe.http.StaticResourceHandler;
+import org.duckdns.hjow.gitcafe.web.auth.LoginHandler;
+import org.duckdns.hjow.gitcafe.web.auth.LogoutHandler;
+import org.duckdns.hjow.gitcafe.web.auth.SetupHandler;
 import org.duckdns.hjow.gitcafe.web.view.PageRenderer;
 
 /**
@@ -29,6 +32,9 @@ public final class WebApplication {
     /** 공통 레이아웃 렌더러. */
     private final PageRenderer pageRenderer;
 
+    /** 로그인 사용자용 메뉴와 안내 문구를 붙이는 공통 화면 틀. */
+    private final Layout layout;
+
     /** 오류 화면 생성기. */
     private final ErrorPages errorPages;
 
@@ -43,6 +49,7 @@ public final class WebApplication {
     public WebApplication(GitCafeContext context) {
         this.context = context;
         this.pageRenderer = new PageRenderer(context.getVersion());
+        this.layout = new Layout(context, pageRenderer);
         this.errorPages = new ErrorPages(pageRenderer);
         Router router = new Router();
         registerRoutes(router);
@@ -57,18 +64,37 @@ public final class WebApplication {
      * @param router 등록할 라우터
      */
     private void registerRoutes(Router router) {
-        router.get("/", new HomeHandler(context, pageRenderer));
         router.get("/static/{path*}", new StaticResourceHandler(STATIC_BASE_PATH, "path"));
+
+        SetupHandler setup = new SetupHandler(context, layout);
+        router.get(SetupFilter.SETUP_PATH, setup::show);
+        router.post(SetupFilter.SETUP_PATH, setup::submit);
+
+        LoginHandler login = new LoginHandler(context, layout);
+        router.get(LoginRequiredFilter.LOGIN_PATH, login::show);
+        router.post(LoginRequiredFilter.LOGIN_PATH, login::submit);
+        router.post("/logout", new LogoutHandler(context));
+
+        router.get("/", new HomeHandler(layout));
     }
 
     /**
      * 모든 요청에 공통으로 적용할 필터를 실행 순서대로 등록한다.
-     * 현재는 등록된 필터가 없다. 단계 3 에서 초기설정 확인, 세션, CSRF 필터를 추가한다.
+     *
+     * <ol>
+     *   <li>{@link SetupFilter}: 초기설정 전이면 초기설정 화면으로 보낸다.</li>
+     *   <li>{@link SessionFilter}: 세션 쿠키로 로그인 사용자를 찾는다.</li>
+     *   <li>{@link LoginRequiredFilter}: 로그인이 필요한 주소에서 로그인하지 않았으면 로그인 화면으로 보낸다.</li>
+     *   <li>{@link CsrfFilter}: POST 요청의 CSRF 토큰을 검증한다.</li>
+     * </ol>
      *
      * @param filters 필터를 추가할 목록
      */
     private void registerFilters(List<HttpFilter> filters) {
-        // 단계 3 에서 필터를 추가한다.
+        filters.add(new SetupFilter(context.getInitialSetup()));
+        filters.add(new SessionFilter(context));
+        filters.add(new LoginRequiredFilter());
+        filters.add(new CsrfFilter());
     }
 
     /**

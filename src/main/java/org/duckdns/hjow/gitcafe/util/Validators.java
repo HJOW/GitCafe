@@ -1,0 +1,232 @@
+package org.duckdns.hjow.gitcafe.util;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * 사용자 입력 값의 형식 규칙(AGENTS.md, PROGRESS.md 2.4 절)을 한곳에 모은 검증 유틸리티 클래스.
+ *
+ * <p>각 check 메소드는 값이 규칙에 맞으면 null 을, 맞지 않으면 화면에 그대로 보여줄 한글 안내 문구를 반환한다.
+ * 중복 여부(고유값)는 DB 를 조회해야 하므로 여기서 검사하지 않는다.</p>
+ *
+ * <p>앞뒤 공백을 허용하지 않는 값(닉네임, 이메일, 저장소 이름)은 {@link #trim(String)} 으로 정리한 뒤 검사한다.
+ * 길이는 Java 문자열 길이(String.length) 기준이다.</p>
+ */
+public final class Validators {
+
+    /** 사용자 ID 와 저장소 고유ID 의 형식: 영문, 숫자, 언더바 4~40자. */
+    private static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z0-9_]{4,40}");
+
+    /** 비밀번호 최소 길이. */
+    public static final int PASSWORD_MIN = 8;
+
+    /** 비밀번호 최대 길이. 지나치게 긴 입력으로 해시 계산이 오래 걸리는 것을 막는다. */
+    public static final int PASSWORD_MAX = 128;
+
+    /** 닉네임 최소 길이. */
+    public static final int NICKNAME_MIN = 2;
+
+    /** 닉네임 최대 길이. (GC_USER.NICKNAME 컬럼 길이) */
+    public static final int NICKNAME_MAX = 40;
+
+    /** 마스터 관리자 전용 닉네임. 다른 사용자는 쓸 수 없다. (대소문자 구분 없음) */
+    public static final String MASTER_NICKNAME = "MASTER";
+
+    /** 이메일 최소 길이. */
+    public static final int EMAIL_MIN = 4;
+
+    /** 이메일 최대 길이. (GC_USER.EMAIL 컬럼 길이) */
+    public static final int EMAIL_MAX = 40;
+
+    /** 저장소 이름 최소 길이. */
+    public static final int REPO_NAME_MIN = 2;
+
+    /** 저장소 이름 최대 길이. (GC_REPO.NAME 컬럼 길이) */
+    public static final int REPO_NAME_MAX = 255;
+
+    /** 저장소 이름에 쓸 수 없는 기호. */
+    public static final String REPO_NAME_FORBIDDEN = "&!@%";
+
+    /** 저장소 설명 최대 길이. (GC_REPO.DESCRIPTION 컬럼 길이) */
+    public static final int REPO_DESCRIPTION_MAX = 3999;
+
+    /**
+     * 인스턴스를 만들지 않는 유틸리티 클래스이다.
+     */
+    private Validators() {
+    }
+
+    /**
+     * 앞뒤 공백을 지운다.
+     *
+     * @param value 원본 값. null 일 수 있다.
+     * @return 앞뒤 공백을 지운 값. 원본이 null 이면 빈 문자열.
+     */
+    public static String trim(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    /**
+     * 줄바꿈을 LF(\n) 하나로 통일한다. 브라우저는 여러 줄 입력칸의 줄바꿈을 CRLF 로 보낸다.
+     *
+     * @param value 원본 값. null 일 수 있다.
+     * @return 줄바꿈을 통일한 값. 원본이 null 이면 빈 문자열.
+     */
+    public static String normalizeNewlines(String value) {
+        return value == null ? "" : value.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /**
+     * 사용자 ID 형식을 검사한다. (영문, 숫자, 언더바 4~40자)
+     *
+     * @param userId 검사할 값
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkUserId(String userId) {
+        if (userId == null || !ID_PATTERN.matcher(userId).matches()) {
+            return "ID 는 영문, 숫자, 언더바(_)만 써서 4자 이상 40자 이하로 입력해 주세요.";
+        }
+        return null;
+    }
+
+    /**
+     * 비밀번호 형식을 검사한다. (8~128자, 조합 규칙 없음)
+     *
+     * @param password 검사할 값
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkPassword(String password) {
+        if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
+            return "비밀번호는 " + PASSWORD_MIN + "자 이상 " + PASSWORD_MAX + "자 이하로 입력해 주세요.";
+        }
+        if (hasControlChar(password, false)) {
+            return "비밀번호에 쓸 수 없는 문자가 있습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 닉네임 형식을 검사한다. (2~40자, / 와 제어 문자 불가, MASTER 는 마스터 관리자 전용)
+     *
+     * @param nickname 검사할 값 (앞뒤 공백을 지운 값)
+     * @param master   검사 대상이 마스터 관리자이면 true
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkNickname(String nickname, boolean master) {
+        if (nickname == null || nickname.length() < NICKNAME_MIN || nickname.length() > NICKNAME_MAX) {
+            return "닉네임은 " + NICKNAME_MIN + "자 이상 " + NICKNAME_MAX + "자 이하로 입력해 주세요.";
+        }
+        if (nickname.indexOf('/') >= 0 || hasControlChar(nickname, false)) {
+            return "닉네임에는 / 기호와 제어 문자를 쓸 수 없습니다.";
+        }
+        if (!master && nickname.toUpperCase(Locale.ROOT).equals(MASTER_NICKNAME)) {
+            return "MASTER 는 마스터 관리자 전용 닉네임이라 쓸 수 없습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 이메일 형식을 검사한다. (4~40자, @ 기호가 정확히 하나, @ 앞뒤가 비어 있지 않음, 공백과 제어 문자 불가)
+     *
+     * @param email 검사할 값 (앞뒤 공백을 지운 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkEmail(String email) {
+        if (email == null || email.length() < EMAIL_MIN || email.length() > EMAIL_MAX) {
+            return "이메일은 " + EMAIL_MIN + "자 이상 " + EMAIL_MAX + "자 이하로 입력해 주세요.";
+        }
+        int at = email.indexOf('@');
+        if (at <= 0 || at != email.lastIndexOf('@') || at == email.length() - 1) {
+            return "이메일에는 @ 기호가 하나 있어야 하고, @ 앞뒤가 비어 있으면 안 됩니다.";
+        }
+        for (int i = 0; i < email.length(); i++) {
+            if (Character.isWhitespace(email.charAt(i))) {
+                return "이메일에는 공백을 쓸 수 없습니다.";
+            }
+        }
+        if (hasControlChar(email, false)) {
+            return "이메일에 쓸 수 없는 문자가 있습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 저장소 고유ID 형식을 검사한다. (영문, 숫자, 언더바 4~40자)
+     *
+     * @param repoId 검사할 값
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkRepoId(String repoId) {
+        if (repoId == null || !ID_PATTERN.matcher(repoId).matches()) {
+            return "고유ID 는 영문, 숫자, 언더바(_)만 써서 4자 이상 40자 이하로 입력해 주세요.";
+        }
+        return null;
+    }
+
+    /**
+     * 저장소 고유ID 가 형식에 맞는지 확인한다. 주소에서 받은 값으로 DB 나 디렉토리를 찾기 전에 쓴다.
+     *
+     * @param repoId 확인할 값
+     * @return 형식에 맞으면 true
+     */
+    public static boolean isValidRepoId(String repoId) {
+        return checkRepoId(repoId) == null;
+    }
+
+    /**
+     * 저장소 이름 형식을 검사한다. (2~255자, &amp; ! @ % 기호와 제어 문자 불가, 중복 허용)
+     *
+     * @param name 검사할 값 (앞뒤 공백을 지운 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkRepoName(String name) {
+        if (name == null || name.length() < REPO_NAME_MIN || name.length() > REPO_NAME_MAX) {
+            return "이름은 " + REPO_NAME_MIN + "자 이상 " + REPO_NAME_MAX + "자 이하로 입력해 주세요.";
+        }
+        for (int i = 0; i < name.length(); i++) {
+            if (REPO_NAME_FORBIDDEN.indexOf(name.charAt(i)) >= 0) {
+                return "이름에는 & ! @ % 기호를 쓸 수 없습니다.";
+            }
+        }
+        if (hasControlChar(name, false)) {
+            return "이름에는 제어 문자를 쓸 수 없습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 저장소 설명 형식을 검사한다. (0~3999자, 줄바꿈과 탭 외의 제어 문자 불가)
+     *
+     * @param description 검사할 값 ({@link #normalizeNewlines(String)} 로 줄바꿈을 정리한 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkRepoDescription(String description) {
+        if (description != null && description.length() > REPO_DESCRIPTION_MAX) {
+            return "설명은 " + REPO_DESCRIPTION_MAX + "자 이하로 입력해 주세요. (현재 " + description.length() + "자)";
+        }
+        if (description != null && hasControlChar(description, true)) {
+            return "설명에 쓸 수 없는 문자가 있습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 문자열에 제어 문자가 있는지 확인한다.
+     *
+     * @param value          확인할 문자열
+     * @param allowLineBreak true 이면 줄바꿈(\n)과 탭(\t)은 허용한다.
+     * @return 허용되지 않는 제어 문자가 있으면 true
+     */
+    private static boolean hasControlChar(String value, boolean allowLineBreak) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (allowLineBreak && (c == '\n' || c == '\t')) {
+                continue;
+            }
+            if (Character.isISOControl(c)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
