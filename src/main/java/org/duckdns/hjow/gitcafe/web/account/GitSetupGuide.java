@@ -26,7 +26,7 @@ public final class GitSetupGuide {
      */
     public enum Shell {
 
-        /** bash (Git Bash, Linux, macOS). */
+        /** bash 셸. (Git Bash, Linux, macOS 의 터미널) */
         BASH("bash (Git Bash, Linux, macOS)"),
 
         /** Windows PowerShell 5.1 및 PowerShell 7. */

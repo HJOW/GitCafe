@@ -616,8 +616,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] ADMIN 로그 기록
 
 ## 단계 9. 마무리 / 검증
-- [ ] 모든 클래스, 필드, 상수, 생성자, 메소드의 한국어 javadoc 점검
-- [ ] `com.sun` 패키지 미사용 점검
+- [x] 모든 클래스, 필드, 상수, 생성자, 메소드의 한국어 javadoc 점검
+  * `javadoc -private -Xdoclint:all` 경고 0건 (테스트 코드 포함). 주석 1,445개 중 한글이 없던 1개(`GitSetupGuide.Shell.BASH`)를 고쳤다.
+- [x] `com.sun` 패키지 미사용 점검
+  * 소스에 `com.sun` 이 없고, 실행 jar 의 GitCafe 클래스 170개의 상수 풀(`javap -v`)에도 `com/sun` 참조가 없다.
 - [ ] Java 8 런타임 구동 테스트 (`C:\Program Files\Java\jdk1.8.0_202` 등)
 - [ ] Java 21 런타임 구동 테스트
 - [ ] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
