@@ -103,6 +103,19 @@ def phase_fresh():
     status, _, body = Client().request('GET', '/setup', headers={'Accept-Language': 'en-US,en;q=0.9'})
     left = sorted(set(re.findall('[가-힣]+', body)) - {'한국어'})
     check('초기설정 화면 (영어)', status == 200 and '<html lang="en"' in body and not left, left)
+    check('공통 바닥글과 라이선스 창', 'Copyright 2026 HJOW' in body and '>License</button>' in body
+          and '<dialog id="gc-license-dialog"' in body and 'GitCafe and third-party licenses' in body)
+    for name, text in {
+        'gitcafe': 'Apache License',
+        'h2': 'Mozilla Public License',
+        'jgit': 'Eclipse Distribution License',
+        'javaewah': 'Apache License',
+        'slf4j': 'Permission is hereby granted',
+        'commonmark': 'Atlassian',
+    }.items():
+        status, _, body = c.get('/static/licenses/' + name)
+        check('배포 라이선스 원문: ' + name, status == 200 and text in body, status)
+    check('라이선스 허용 목록 밖의 파일은 404', c.get('/static/licenses/MANIFEST.MF')[0] == 404)
 
 
 def phase_setup():

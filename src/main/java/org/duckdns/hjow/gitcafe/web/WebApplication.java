@@ -77,6 +77,7 @@ public final class WebApplication {
      */
     private void registerRoutes(Router router) {
         router.get("/static/{path*}", new StaticResourceHandler(STATIC_BASE_PATH, "path"));
+        router.get("/static/licenses/{name}", new LicenseHandler());
 
         SetupHandler setup = new SetupHandler(context, layout);
         router.get(SetupFilter.SETUP_PATH, setup::show);

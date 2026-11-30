@@ -166,10 +166,57 @@ pre code {
 
 /* 꼬리말 */
 .gc-footer {
-  padding: 1rem;
-  text-align: center;
+  border-top: 1px solid var(--gc-border);
+  background: var(--gc-surface);
   font-size: 0.85rem;
   color: var(--gc-muted);
+}
+
+.gc-footer-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.gc-license-dialog {
+  width: min(42rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.25rem;
+  color-scheme: light dark;
+  color: var(--gc-text);
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-border);
+  border-radius: 8px;
+}
+
+.gc-license-dialog::backdrop {
+  background: rgba(16, 20, 27, 0.65);
+}
+
+.gc-license-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.gc-license-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.gc-license-text {
+  max-height: 50vh;
+  margin-bottom: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
 }
 
 /* 좁은 카드 (로그인, 초기설정) */
@@ -210,6 +257,7 @@ pre code {
 .gc-form input[type="password"],
 .gc-form input[type="email"],
 .gc-form select,
+.gc-license-dialog select,
 .gc-form textarea {
   width: 100%;
   padding: 0.5rem 0.65rem;
@@ -227,6 +275,7 @@ pre code {
 
 .gc-form input:focus,
 .gc-form select:focus,
+.gc-license-dialog select:focus,
 .gc-form textarea:focus {
   outline: 2px solid var(--gc-accent);
   outline-offset: 1px;

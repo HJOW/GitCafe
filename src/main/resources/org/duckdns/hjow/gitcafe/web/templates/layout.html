@@ -21,6 +21,33 @@
 <main class="gc-main">
 {{{content}}}
 </main>
-<footer class="gc-footer">GitCafe {{version}}</footer>
+<footer class="gc-footer">
+  <div class="gc-footer-inner">
+    <span>{{#common.footer.copyright}}</span>
+    <button type="button" id="gc-license-open" class="gc-button gc-button-small gc-button-secondary"
+            aria-haspopup="dialog" aria-controls="gc-license-dialog">{{#common.footer.license}}</button>
+  </div>
+</footer>
+<dialog id="gc-license-dialog" class="gc-license-dialog" aria-labelledby="gc-license-title">
+  <div class="gc-license-head">
+    <h2 id="gc-license-title">{{#common.footer.licenseTitle}}</h2>
+    <form method="dialog">
+      <button type="submit" class="gc-button gc-button-small gc-button-secondary">{{#common.footer.close}}</button>
+    </form>
+  </div>
+  <label class="gc-field">
+    <span class="gc-label">{{#common.footer.chooseLicense}}</span>
+    <select id="gc-license-select" autofocus>
+      <option value="gitcafe">GitCafe · Apache License 2.0</option>
+      <option value="h2">H2 · MPL 2.0 / EPL 1.0</option>
+      <option value="jgit">Eclipse JGit · EDL 1.0</option>
+      <option value="javaewah">JavaEWAH · Apache License 2.0</option>
+      <option value="slf4j">SLF4J API / SLF4J JDK14 · MIT</option>
+      <option value="commonmark">commonmark-java / GFM Tables · BSD 2-Clause</option>
+    </select>
+  </label>
+  <p id="gc-license-status" role="status" data-loading="{{#common.footer.loading}}" data-error="{{#common.footer.loadError}}" hidden></p>
+  <pre id="gc-license-text" class="gc-license-text" tabindex="0" hidden></pre>
+</dialog>
 </body>
 </html>

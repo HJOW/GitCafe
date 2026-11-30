@@ -11,7 +11,7 @@ no external database server.
 
 > **Status: all planned features are implemented.**
 > First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP or HTTPS, community boards,
-> administration pages, English and Korean pages, and backup and restore scripts are available.
+> administration pages, English and Korean pages, and run, backup and restore scripts are available.
 > [PROGRESS.md](PROGRESS.md) (in Korean) tracks the plan and what is done.
 
 ## Features
@@ -31,6 +31,7 @@ no external database server.
   An administrator can change both values.
 * **Repository browser.** Lists files and folders on the default branch, shows file contents,
   renders the root `README.md` including GitHub-flavored Markdown tables, and shows the clone URL.
+* **License viewer.** The **License** button in the footer opens the GitCafe and bundled dependency licenses.
 * **Repository settings.** The owner can add users, change their access (read-only or push), revoke it, or delete the repository.
 * **Community boards.** A notice board and a free board come with GitCafe. They are created with the Korean names
   공지사항 (notices) and 자유 게시판 (free board); board names are data, so they look the same in both languages.
@@ -73,6 +74,15 @@ java -jar target/gitcafe.jar
 ```
 
 Then open `http://localhost:8080/` in a browser.
+
+`mvn package` puts `run.sh` and `run.bat` next to the jar. Both forward startup options and use the same
+`JAVA_HOME`, `JAVA_OPTS` and `GITCAFE_JAR` environment variables as the backup and restore scripts.
+
+```text
+sh target/run.sh -p 9901
+target\run.bat -p 9901
+java -jar target/gitcafe.jar --port=9901
+```
 
 By default GitCafe listens on port `8080` on all network interfaces (`0.0.0.0`).
 To change this, save new values on the Administration > Settings page, or stop GitCafe and edit `server.port` and `server.bind`

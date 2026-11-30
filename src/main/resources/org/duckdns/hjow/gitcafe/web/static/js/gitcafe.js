@@ -14,6 +14,50 @@
   var LANG_STORAGE_KEY = 'gitcafe.lang';
   var LANG_COOKIE = 'GCLANG';
 
+  // 배포물의 라이선스 원문을 선택한 문서별로 읽고, 글자로만 보여준다.
+  var licenseOpen = document.getElementById('gc-license-open');
+  var licenseDialog = document.getElementById('gc-license-dialog');
+  var licenseSelect = document.getElementById('gc-license-select');
+  var licenseText = document.getElementById('gc-license-text');
+  var licenseStatus = document.getElementById('gc-license-status');
+
+  function showLicense() {
+    var name = licenseSelect.value;
+    licenseText.hidden = true;
+    licenseStatus.hidden = false;
+    licenseStatus.textContent = licenseStatus.getAttribute('data-loading');
+    fetch('/static/licenses/' + encodeURIComponent(name)).then(function (response) {
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
+      return response.text();
+    }).then(function (text) {
+      if (licenseSelect.value !== name) {
+        return;
+      }
+      if (name === 'jgit') {
+        var source = new DOMParser().parseFromString(text, 'text/html');
+        text = source.body.textContent.trim();
+      }
+      licenseText.textContent = text;
+      licenseText.hidden = false;
+      licenseText.scrollTop = 0;
+      licenseStatus.hidden = true;
+    }).catch(function () {
+      if (licenseSelect.value === name) {
+        licenseStatus.textContent = licenseStatus.getAttribute('data-error');
+      }
+    });
+  }
+
+  if (licenseOpen && licenseDialog) {
+    licenseOpen.addEventListener('click', function () {
+      licenseDialog.showModal();
+      showLicense();
+    });
+    licenseSelect.addEventListener('change', showLicense);
+  }
+
   function isSupportedLang(lang) {
     return lang === 'ko' || lang === 'en';
   }

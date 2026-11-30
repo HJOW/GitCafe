@@ -113,7 +113,7 @@
         <artifactId>maven-resources-plugin</artifactId>
         <version>3.3.1</version>
         <executions>
-          <!-- 백업/복원 스크립트(src/main/scripts)를 실행 jar 옆(target/)에 복사한다. -->
+          <!-- 실행/백업/복원 스크립트(src/main/scripts)를 jar 옆(target/)에 복사한다. -->
           <execution>
             <id>copy-scripts</id>
             <phase>package</phase>
