@@ -620,9 +620,13 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `javadoc -private -Xdoclint:all` 경고 0건 (테스트 코드 포함). 주석 1,445개 중 한글이 없던 1개(`GitSetupGuide.Shell.BASH`)를 고쳤다.
 - [x] `com.sun` 패키지 미사용 점검
   * 소스에 `com.sun` 이 없고, 실행 jar 의 GitCafe 클래스 170개의 상수 풀(`javap -v`)에도 `com/sun` 참조가 없다.
-- [ ] Java 8 런타임 구동 테스트 (`C:\Program Files\Java\jdk1.8.0_202` 등)
+- [x] Java 8 런타임 구동 테스트 (`C:\Program Files\Java\jdk1.8.0_202` 등)
+  * JDK 8 로 `mvn package` 빌드 성공. Java 8 에서 단위 63개, 웹 521개, 기반/HTTP 통합 검사(60초 본문 대기 포함) 모두 통과.
+  * 실행 jar 검사(`run-jar-test.sh`, 새로 추가)로 `java -jar` 기동, 초기설정, git clone/push, 재기동 후 데이터 유지까지 통과.
 - [ ] Java 21 런타임 구동 테스트
-- [ ] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
+- [x] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
+  * `run-jar-test.sh` 4번 단계: 데이터가 있는 `.gitcafe` 를 통째로 지우고 다시 띄우면 모든 화면이 `/setup` 으로 가고 git 주소는 503, 저장소 디렉토리는 비어 있다.
+    (시험 포트를 쓰려고 `gitcafe.properties` 하나만 다시 만든다)
 - [ ] 보안 점검 (XSS, CSRF, 경로 조작, 권한 우회, 차단 우회)
 - [ ] 사용 안내 문서 (README.md: 빌드, 실행, git 설정 방법)
   * 소개 문서 두 언어판에 단계 6 에서 확인한 Git 설정을 반영했다. 게시판과 관리 기능이 완료되면 두 언어판의 현재 상태 안내를 갱신한다.
@@ -769,6 +773,8 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   | `src/test/java/org/duckdns/hjow/gitcafe/WebProbe.java` | (웹 화면) 직접 호출 단위 검사(가짜 시계 포함)를 한 뒤, 운영 코드와 똑같이 조립한 웹 화면을 띄운다. 테스트용 `/__probe/` 주소(DB 조회/변경, 설정 변경, 사용자 추가, 세션 수)를 웹 화면 바깥에 덧붙인다 |
   | `src/test/scripts/run-web-tests.sh` | `WebProbe` 를 임시 홈으로 실행하고 `web_test.py` 를 돌린 뒤, 정상 종료, 홈 디렉토리 오염, 파일 로그 SEVERE 를 확인한다 |
   | `src/test/scripts/web_test.py` | 브라우저처럼 쿠키와 CSRF 토큰을 관리하며 화면 기능을 단계별 함수(`stage3()` ...)로 검사한다 |
+| `src/test/scripts/run-jar-test.sh` | **배포 형태 그대로** `java -jar target/gitcafe.jar` 를 임시 홈으로 띄워 처음 실행, 재기동, `.gitcafe` 삭제 후 초기화를 검사한다 (포트 18083) |
+| `src/test/scripts/jar_test.py` | 위 스크립트가 단계별(fresh, setup, persisted)로 부르는 HTTP/git 검사 |
 * 실행 방법 (Git Bash, 프로젝트 루트에서)
   ```
   mvn package
@@ -776,9 +782,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   bash src/test/scripts/run-integration-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java" 18081 slow   # Java 8, 느린 검사 포함
   bash src/test/scripts/run-web-tests.sh                                                              # PATH 의 java, 포트 18082
   bash src/test/scripts/run-web-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                # Java 8
+  bash src/test/scripts/run-jar-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                 # 실행 jar, Java 8
   ```
   모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
-* 필요한 도구: bash, curl, python. 임시 파일은 `target/it-work`, `target/web-work` 아래에만 만든다.
+* 필요한 도구: bash, curl, python, git. 임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work` 아래에만 만든다.
 * **`mvn test` 로는 실행되지 않는다.** JUnit 같은 테스트 라이브러리를 쓰지 않았기 때문이다. (라이브러리 추가는 사용자 승인이 필요하다)
   그래서 `mvn package` 는 테스트 코드를 컴파일만 하고, 실행은 위 스크립트로 따로 한다.
 * 새 화면 기능을 만들면 `web_test.py` 에 단계 함수(`stage4()` 등)를 추가하고 아래쪽 실행 목록에 넣는다.
