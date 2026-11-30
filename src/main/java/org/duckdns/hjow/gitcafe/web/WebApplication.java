@@ -11,6 +11,7 @@ import org.duckdns.hjow.gitcafe.http.StaticResourceHandler;
 import org.duckdns.hjow.gitcafe.web.account.ProfileHandler;
 import org.duckdns.hjow.gitcafe.web.admin.AdminBoardHandler;
 import org.duckdns.hjow.gitcafe.web.admin.AdminRepoHandler;
+import org.duckdns.hjow.gitcafe.web.admin.AdminSettingsHandler;
 import org.duckdns.hjow.gitcafe.web.admin.AdminUserHandler;
 import org.duckdns.hjow.gitcafe.web.board.BoardHandler;
 import org.duckdns.hjow.gitcafe.web.repo.RepoCreateHandler;
@@ -161,8 +162,12 @@ public final class WebApplication {
         router.post("/admin/boards/{boardNo}/edit", boards::update);
         router.post("/admin/boards/{boardNo}/delete", boards::delete);
 
+        AdminSettingsHandler settings = new AdminSettingsHandler(context, layout);
+        router.get("/admin/settings", settings::show);
+        router.post("/admin/settings", settings::saveRuntime);
+        router.post("/admin/settings/server", settings::saveServer);
+
         // 아직 만들지 않은 관리 화면은 "준비 중" 으로 연결해 둔다. (단계 8 진행 중)
-        router.get("/admin/settings", new ComingSoonHandler(layout, "기본 설정"));
         router.get("/admin/logs", new ComingSoonHandler(layout, "로그 조회"));
     }
 

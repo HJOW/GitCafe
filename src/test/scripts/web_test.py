@@ -1553,6 +1553,91 @@ def stage8_boards():
           and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % free_no) == '1')
 
 
+SETTING_KEYS = ['login.fail.max.count', 'login.fail.window.minutes', 'session.timeout.minutes', 'log.retention.days']
+
+
+def stage8_settings():
+    print('== 단계 8-4. 관리 > 기본 설정')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    a = logged_in_client('board_a', 'board-a-pass')
+    current = dict((k, q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY = '%s'" % k)) for k in SETTING_KEYS)
+    r = m.get('/admin/settings')
+    check('기본 설정 화면: 실행 중 설정 4개(현재 값), 서버 기동 설정', r.status == 200
+          and all(('name="%s" value="%s"' % (k, v)) in r.body for k, v in current.items())
+          and '로그인 차단 기준 횟수' in r.body and '지금 실행 중: 포트' in r.body and 'name="port"' in r.body
+          and 'name="bind"' in r.body and 'href="/admin/settings" class="gc-active"' in r.body, r.status)
+    for change, expect in [({'login.fail.max.count': '0'}, '로그인 차단 기준 횟수 은(는) 1 이상 1000 이하'),
+                           ({'login.fail.max.count': 'abc'}, '로그인 차단 기준 횟수 은(는)'),
+                           ({'login.fail.window.minutes': ''}, '로그인 차단 판정 시간 및 차단 시간 은(는) 1 이상 1440 이하'),
+                           ({'session.timeout.minutes': '10081'}, '세션 만료 시간 은(는) 1 이상 10080 이하'),
+                           ({'log.retention.days': '3651'}, 'DB 로그 보관 기간 은(는) 1 이상 3650 이하')]:
+        form = dict(current)
+        form['login.fail.max.count'] = '3'
+        form.update(change)
+        r = m.post('/admin/settings', form)
+        check('실행 중 설정 거부: ' + expect, r.status == 200 and expect in r.body and 'gc-alert-error' in r.body, r.status)
+    check('거부하면 하나도 저장하지 않음', q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY = 'login.fail.max.count'")
+          == current['login.fail.max.count'])
+    r = m.post('/admin/settings', dict(current, **{'session.timeout.minutes': '<b>'}))
+    check('거부 후 입력 값 이스케이프', 'value="&lt;b&gt;"' in r.body)
+    check('CSRF 없는 설정 저장은 403', m.post('/admin/settings', dict(current), csrf=False).status == 403)
+    r = m.post('/admin/settings', dict(current))
+    check('바뀐 값이 없으면 안내만', r.status == 303 and '바뀐 값이 없습니다' in m.get('/admin/settings').body
+          and log_count('기본 설정 변경:%', 'ADMIN') == 0, r.status)
+
+    r = m.post('/admin/settings', dict(current, **{'login.fail.max.count': '3', 'session.timeout.minutes': '45'}))
+    check('실행 중 설정 저장', r.status == 303 and q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY ="
+                                                 " 'login.fail.max.count'") == '3'
+          and q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY = 'session.timeout.minutes'") == '45', r.status)
+    check('바뀐 설정만 ADMIN 로그', log_count('기본 설정 변경: 로그인 차단 기준 횟수(login.fail.max.count) %s → 3회'
+                                         % current['login.fail.max.count'], 'ADMIN') == 1
+          and log_count('기본 설정 변경: 세션 만료 시간(session.timeout.minutes) %s → 45분'
+                        % current['session.timeout.minutes'], 'ADMIN') == 1
+          and log_count('기본 설정 변경:%', 'ADMIN') == 2)
+    r = m.get('/admin/settings')
+    check('저장 안내와 저장된 값 표시', '설정 2개를 저장했습니다' in r.body and 'name="login.fail.max.count" value="3"' in r.body)
+    update("DELETE FROM GC_LOGIN_FAIL")
+    for i in range(3):
+        login(Client('127.0.0.3'), 'board_b', 'wrong-password')
+    r = login(Client('127.0.0.3'), 'board_b', 'board-b-pass')
+    check('바꾼 차단 기준(3회)이 바로 적용', r.status == 200 and '로그인이 잠시 차단되었습니다' in r.body, r.status)
+    update("DELETE FROM GC_LOGIN_FAIL")
+    m.post('/admin/settings', dict(current))
+    check('설정 되돌리기', all(q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY = '%s'" % k) == v
+                            for k, v in current.items()))
+
+    props = os.path.join(GITCAFE_DIR, 'gitcafe.properties')
+    with open(props, 'rb') as f:
+        original = f.read()
+    for form, expect in [({'port': '0', 'bind': '0.0.0.0'}, '포트는 1 이상 65535 이하'),
+                         ({'port': '70000', 'bind': '0.0.0.0'}, '포트는 1 이상 65535 이하'),
+                         ({'port': 'x', 'bind': '0.0.0.0'}, '포트는 1 이상 65535 이하'),
+                         ({'port': '18999', 'bind': 'bad host!'}, '바인딩 주소는 영문'),
+                         ({'port': '18999', 'bind': ''}, '바인딩 주소는 영문')]:
+        r = m.post('/admin/settings/server', form)
+        check('서버 기동 설정 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+    with open(props, 'rb') as f:
+        check('거부하면 파일을 바꾸지 않음', f.read() == original)
+    check('CSRF 없는 서버 설정 저장은 403', m.post('/admin/settings/server', {'port': '18999', 'bind': '127.0.0.1'},
+                                             csrf=False).status == 403)
+    r = m.post('/admin/settings/server', {'port': '18999', 'bind': '127.0.0.1'})
+    with open(props, 'r', encoding='utf-8') as f:
+        text = f.read()
+    check('서버 기동 설정 저장: 파일에 기록', r.status == 303 and 'server.port=18999' in text and 'server.bind=127.0.0.1' in text
+          and log_count('서버 기동 설정 변경: 포트 % → 18999, 바인딩 주소 % → 127.0.0.1 (재시작 후 적용)', 'ADMIN') == 1, r.status)
+    r = m.get('/admin/settings')
+    check('재시작 후 적용 안내, 실행 중인 값은 그대로', '다시 시작해야 적용됩니다' in r.body
+          and '저장된 값(포트 18999, 바인딩 주소 127.0.0.1)은 다시 시작하면 적용됩니다' in r.body
+          and 'name="port" value="18999"' in r.body)
+    with open(props, 'wb') as f:
+        f.write(original)
+    check('일반 사용자의 기본 설정 요청은 403', a.get('/admin/settings').status == 403
+          and a.post('/admin/settings', dict(current, **{'login.fail.max.count': '1'})).status == 403
+          and a.post('/admin/settings/server', {'port': '1', 'bind': '1.1.1.1'}).status == 403
+          and q1("SELECT SETTING_VALUE FROM GC_SETTING WHERE SETTING_KEY = 'login.fail.max.count'")
+          == current['login.fail.max.count'])
+
+
 # =============================================================================================
 def final_checks():
     print('== 마무리 검사')
@@ -1568,6 +1653,7 @@ try:
     made_no = stage8_users()
     stage8_repos(made_no)
     stage8_boards()
+    stage8_settings()
     final_checks()
 except Exception as e:
     import traceback

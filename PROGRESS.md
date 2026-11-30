@@ -412,6 +412,13 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   관리자만 등록 허용을 풀면 일반 사용자의 글도 로그인 직후 화면의 공지가 될 수 있으므로 관리자의 판단에 맡긴다.
 * 삭제 확인 창에 함께 지워질 게시글 수를 보여준다. 로그에도 삭제한 게시글 수를 남긴다.
 
+### 기본 설정 (`AdminSettingsHandler`)
+* 실행 중 설정(2.6 절의 `SettingKey` 4개)은 한 폼으로 저장한다. **하나라도 범위를 벗어나면 아무것도 저장하지 않는다.**
+  저장하면 바로 적용되고, **바뀐 항목만** "기본 설정 변경: 이름(키) 이전 → 이후" 로 ADMIN 로그에 남긴다.
+  화면 이름과 단위는 `SettingKey.getLabel()`, `getUnit()` 이다.
+* 서버 기동 설정(포트 1~65535, 바인딩 주소)은 `gitcafe.properties` 를 **새로 읽어 고친 뒤 저장**한다.
+  실행 환경의 `ServerConfig` 는 지금 실행 중인 값이므로 바꾸지 않는다. 화면에는 실행 중인 값과 저장된 값(재시작 후 값)을 함께 보여준다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
@@ -445,7 +452,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
 | `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPermissionView`(권한 목록 HTML), `RepoPages`(공통) | 구현됨 |
 | `.web.board` | `BoardHandler`(게시판 목록, 게시글 읽기/쓰기/수정/삭제) | 구현됨 |
-| `.web.admin` | `AdminPages`(관리 화면 틀, 공통), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리), `AdminBoardHandler`(게시판 관리) | 단계 8 진행 중 |
+| `.web.admin` | `AdminPages`(관리 화면 틀, 공통), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리), `AdminBoardHandler`(게시판 관리), `AdminSettingsHandler`(기본 설정) | 단계 8 진행 중 |
 | `.web.git` | `GitAuthFilter`(Basic 인증), `GitHttpHandler`(권한, 참조 광고, upload-pack, receive-pack) | 구현됨 |
 | `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
 | `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시), `Sizes`(크기 표시) | 구현됨 |
@@ -505,7 +512,8 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `/admin` (→ users), `/admin/users` (POST `/new`), `/admin/users/{일련번호}` (POST `/profile`, `/password`, `/token/revoke`, `/lock`, `/unlock`, `/delete`) | 관리 > 사용자 관리 |
 | `/admin/repos`, `/admin/repos/{고유ID}` (POST `/owner`, `/users/add`, `/users/update`, `/users/remove`, `/delete`) | 관리 > 저장소 관리 |
 | `/admin/boards` (POST `/new`, `/{게시판번호}/edit`, `/{게시판번호}/delete`) | 관리 > 게시판 관리 |
-| `/admin/settings`, `/admin/logs` | 관리 > 기본 설정, 로그 조회 |
+| `/admin/settings` (POST 실행 중 설정, POST `/server` 기동 설정) | 관리 > 기본 설정 |
+| `/admin/logs` | 관리 > 로그 조회 |
 | `/git/{고유ID}.git/...` | Git Smart HTTP |
 | `/static/...` | CSS/JS |
 
@@ -591,7 +599,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] 사용자 관리: 목록, 생성, 수정(비밀번호 포함), 토큰 무효화, 잠금/해제, 삭제(소유 저장소 확인)
 - [x] 저장소 관리: 전체 목록, 삭제, 소유자 변경, 사용자 추가(권한 허용)
 - [x] 게시판 관리: 목록, 신설, 삭제(시스템 게시판 제외), 설정 변경
-- [ ] 기본 설정: 로그인 차단 기준, 세션 만료, 로그 보관 기간, 포트/바인딩 주소(재시작 안내)
+- [x] 기본 설정: 로그인 차단 기준, 세션 만료, 로그 보관 기간, 포트/바인딩 주소(재시작 안내)
 - [ ] 로그 조회: 유형/기간/키워드 필터, 페이징, 상세 보기
 - [ ] ADMIN 로그 기록
 
@@ -612,12 +620,12 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
 ## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 7 완료, 단계 8 진행 중)
-* **단계 7 (커뮤니티 게시판) 까지 끝났고, 단계 8 은 사용자 관리, 저장소 관리, 게시판 관리까지 끝났다.**
+* **단계 7 (커뮤니티 게시판) 까지 끝났고, 단계 8 은 로그 조회를 뺀 관리 화면이 끝났다.**
   * **커밋 규칙 (사용자 지정, 2026-11-30)**: 작업 단위(체크리스트 항목 또는 그 묶음)가 끝날 때마다 "5. 진행 상황" 에 완료 표시를 하고 바로 커밋한다.
     커밋 메시지는 "단계 N: 작업 내용" 형식이고, 단계의 마지막 작업이면 "단계 N 완료: ..." 로 쓴다.
   * 게시판(`/board/...`)에서 글 목록(쪽 나누기), 읽기, 쓰기, 수정, 삭제를 할 수 있다. 정해진 사항은 2.11 절에 있다.
-  * 관리 > 사용자 관리, 저장소 관리, 게시판 관리가 동작한다. 정해진 사항은 2.12 절에 있다.
-  * **"준비 중" 화면**: 관리 > 기본 설정, 로그 조회는 아직 `ComingSoonHandler` 이다. (단계 8 나머지)
+  * 관리 > 사용자 관리, 저장소 관리, 게시판 관리, 기본 설정이 동작한다. 정해진 사항은 2.12 절에 있다.
+  * **"준비 중" 화면**: 관리 > 로그 조회는 아직 `ComingSoonHandler` 이다. (단계 8 나머지)
   * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
   * 로그인하면 상단 바(메뉴 5개, 닉네임, 로그아웃)와 공지사항(시스템 게시판의 최근 글, 없으면 빈 공간)이 나온다.
   * 정보수정(`/me`)에서 닉네임, 이메일, 비밀번호를 바꾸고 git 토큰을 발급/재발급하며, 셸별 git 설정 명령을 복사할 수 있다.
@@ -641,14 +649,15 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
 
-### 단계 7, 단계 8(사용자/저장소/게시판 관리) 검증 결과
-* 웹 화면 검사에 `stage7()`, `stage8_users()`, `stage8_repos()`, `stage8_boards()` 를 추가했다. Java 25 에서 단위 63개, 웹 448개 항목이 모두 통과했다.
+### 단계 7, 단계 8(로그 조회 제외) 검증 결과
+* 웹 화면 검사에 `stage7()`, `stage8_users()`, `stage8_repos()`, `stage8_boards()`, `stage8_settings()` 를 추가했다. Java 25 에서 단위 63개, 웹 473개 항목이 모두 통과했다.
   * 게시판: 권한(관리자 전용 게시판, 남의 글, 마스터), 입력 거부 7가지, 이스케이프(제목, 본문의 `</textarea>`), Markdown 의 HTML 원문과 `javascript:` 무력화,
     LF 저장, 수정 화면의 첫 줄 보존, 쪽 나누기(24개, 범위 밖 쪽), 공지사항 연동, CSRF, 404, ADMIN 로그
   * 사용자 관리: 생성 거부 11가지, 정보 수정, 마스터 보호, 비밀번호 변경 후 세션 종료, 토큰 무효화 후 git 401, 잠금/해제, 일반 사용자 403,
     소유 저장소가 있으면 삭제 거부, 삭제 시 토큰/권한 삭제와 글의 "(삭제된 사용자)" 표시
   * 저장소 관리: 목록, 권한 추가 거부 5가지와 추가/변경/철회, 소유자 변경(권한 행 정리, 이전 소유자 접근 불가), 삭제(디렉토리 정리), CSRF, 403
   * 게시판 관리: 신설 거부 6가지, 기본 표시 순서, 메뉴 순서 반영, 관리자만 등록 설정/해제, 시스템 게시판 삭제 거부, 게시글 함께 삭제, CSRF, 404, 403
+  * 기본 설정: 거부 5가지(아무것도 저장 안 함), 바뀐 항목만 로그, 차단 기준 3회가 바로 적용, 서버 설정 거부 5가지와 파일 저장, 재시작 안내, CSRF, 403
   * 수정 화면의 textarea 첫 줄 검사는 줄바꿈 형식(LF/CRLF)과 상관없이 통과하게 했다. (Windows 에서 템플릿이 CRLF 로 체크아웃되는 경우)
 
 ### 단계 6 검증 결과
@@ -777,9 +786,9 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 8 나머지: 기본 설정(`/admin/settings`), 로그 조회(`/admin/logs`)
-   * `WebApplication.registerAdminRoutes` 의 `ComingSoonHandler` 2개를 실제 핸들러로 바꾸고, 다 바꾸면 `ComingSoonHandler` 를 지운다.
-   * 로그 조회용 `LogDao`, `LogSearch`, `LogEntry` 와 `SettingKey` 의 화면 이름(`getLabel`, `getUnit`)은 미리 만들어 두었다.
+1. 단계 8 나머지: 로그 조회(`/admin/logs`)
+   * `WebApplication.registerAdminRoutes` 의 `ComingSoonHandler` 를 실제 핸들러로 바꾸고 `ComingSoonHandler` 클래스를 지운다.
+   * 로그 조회용 `LogDao`, `LogSearch`, `LogEntry` 는 미리 만들어 두었다.
 2. 단계 9 (마무리 / 검증)
 
 ## 6.4 주의사항
