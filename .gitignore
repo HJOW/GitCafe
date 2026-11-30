@@ -1,0 +1,21 @@
+# Maven 빌드 결과물
+/target/
+dependency-reduced-pom.xml
+
+# Java 컴파일 결과물 / 로그
+*.class
+*.log
+hs_err_pid*.log
+
+# Eclipse (프로젝트 설정 파일 .project, .classpath, .settings/ 는 저장소에 포함한다)
+/bin/
+.metadata/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# OS 생성 파일
+Thumbs.db
+desktop.ini
+.DS_Store

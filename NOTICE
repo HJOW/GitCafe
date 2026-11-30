@@ -1,0 +1,30 @@
+GitCafe
+Copyright 2026 HJOW
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the license text.
+
+This product includes the following third-party software.
+Each is distributed under its own license; see the LICENSE file
+("THIRD-PARTY COMPONENTS") and the "licenses" directory for details.
+
+* H2 Database Engine (https://h2database.com/)
+  Copyright 2004-2023 H2 Group
+  Licensed under MPL 2.0 or EPL 1.0
+
+* Eclipse JGit (https://www.eclipse.org/jgit/)
+  Copyright (c) 2007, Eclipse Foundation, Inc. and its licensors
+  Licensed under the Eclipse Distribution License 1.0 (BSD-3-Clause)
+  Includes SHA-1 UbcCheck, Copyright (c) 2017 Marc Stevens, Dan Shumow (MIT License)
+
+* JavaEWAH (https://github.com/lemire/javaewah)
+  Copyright (c) 2009-2016 Daniel Lemire and contributors
+  Licensed under the Apache License, Version 2.0
+
+* SLF4J (https://www.slf4j.org/)
+  Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
+  Licensed under the MIT License
+
+* commonmark-java (https://github.com/commonmark/commonmark-java)
+  Copyright (c) 2015, Atlassian Pty Ltd
+  Licensed under the BSD 2-Clause License

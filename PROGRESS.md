@@ -1,0 +1,538 @@
+GitCafe 작업 계획 및 진행 상황
+-------------------------------------------------------------
+
+# 0. 이 문서에 대하여
+
+* 이 문서는 GitCafe 의 개발 계획, 결정사항, 진행 상황, 인수인계 사항을 기록한다.
+* 요구사항의 원본은 AGENTS.md 이다. 이 문서의 결정사항은 AGENTS.md 에 없거나 모호한 부분을 보충한다.
+  AGENTS.md 와 이 문서가 충돌하면 AGENTS.md 를 우선하고, 충돌 사실을 "6. 임시 인수인계 사항" 에 적는다.
+  단, Git 인증 방식은 AGENTS.md 118행이 이 문서를 따르도록 지정했다. (1.5 절)
+* 작업 전 AGENTS.md 와 이 문서를 읽는다.
+  작업 후 "5. 진행 상황" 에서 완료한 항목을 `[x]` 로 표시하고, "6. 임시 인수인계 사항" 을 갱신한다.
+* 결정사항의 등급
+  * **확정**: 사용자가 직접 결정했거나 AGENTS.md 가 이 문서에 맡긴 사항. 사용자 동의 없이 바꾸지 않는다.
+  * **잠정**: Claude 가 제안했고 사용자가 아직 반대하지 않은 사항. 이 내용대로 진행하되, 사용자가 다르게 정하면 바꾼다.
+  * **미결정**: 구현 전에 사용자 확인이 필요한 사항.
+
+-------------------------------------------------------------
+
+# 1. 확정 결정사항
+
+## 1.1 기술 방향
+* Git 프로토콜과 저장소 처리는 **순수 Java** 로 구현한다. 서버의 시스템 git 설치에 의존하지 않는다.
+* 구현량을 줄이기 위해 Java 라이브러리를 사용해도 된다. 다만 의존성은 최소화한다.
+  * **스프링은 사용하지 않는다.**
+  * **상용(커머셜), GPL, AGPL 라이선스 라이브러리는 사용하지 않는다.**
+* 소스는 Java 8 문법으로 작성한다. **Java 8 이상의 모든 런타임에서 구동**되어야 하므로
+  사용하는 라이브러리도 모두 Java 8 을 지원하는 버전이어야 한다. (2.1 절의 검증 결과 참고)
+* **HTTP 서버는 `java.net.ServerSocket` 위에 직접 구현**한다. 서블릿 컨테이너(Jetty 등)는 쓰지 않는다. (세부 범위는 2.2 절)
+* `com.sun` 으로 시작하는 패키지는 사용하지 않는다. (`com.sun.net.httpserver` 포함)
+* **디렉토리 구조는 Maven 표준을 따른다.**
+  | 디렉토리 | 내용 |
+  |---|---|
+  | `src/main/java` | Java 소스 |
+  | `src/main/resources` | 리소스 (HTML 조각, CSS, JS 등) |
+  | `src/test/java` | 테스트 코드 (Java) |
+  | `src/test/scripts` | 테스트 실행 스크립트 (bash, python) |
+  * 사용자는 테스트 코드 위치를 `src/main/test/` 라고 말했지만, "Maven 규칙대로" 라는 요청 취지에 맞춰 Maven 표준인 `src/test/java` 에 두었다.
+    (`src/main/` 아래는 배포물에 들어가는 영역이라 Maven 이 테스트 코드로 취급하지 않는다.) 사용자가 다르게 정하면 옮긴다.
+
+## 1.2 계정 / 권한
+* 관리자는 **마스터 관리자 단 1명**이다. 일반 사용자를 관리자로 승격하는 기능은 없다.
+* 관리 > 사용자 관리에서 사용자 생성, 수정(비밀번호 포함), 토큰 무효화, **잠금/해제, 삭제**를 할 수 있다.
+* **Git 토큰은 비밀번호와 별개로 관리**한다.
+  * 토큰은 사용자가 직접 발급받는다. **랜덤 발급만 가능**하고 값을 직접 입력할 수 없다.
+  * 토큰은 **DB 에 평문으로 저장**하고, 사용자는 정보수정 화면에서 언제든 자기 토큰을 **조회**할 수 있다.
+  * 관리자는 사용자의 토큰을 무효화(삭제)할 수 있다. 무효화된 사용자는 다시 발급받아야 한다.
+
+## 1.3 화면 / 기능
+* 로그인 직후 보이는 공지사항 문구는 **공지사항 게시판의 최상위 게시글 내용**이다. 게시글이 없으면 빈 공간으로 둔다.
+* 저장소 **이름은 중복될 수 있다.** 저장소 2레벨 메뉴는 `소유자닉네임/저장소이름` 형태로 표시한다.
+* 저장소 페이지는 **기본 브랜치(HEAD)만** 보여준다. 브랜치 선택 기능은 없다.
+* 관리 메뉴의 2레벨: 사용자 관리, 저장소 관리, 게시판 관리, 기본 설정, 로그 조회
+  * 게시판 관리와 기본 설정의 세부 사항은 AGENTS.md 에 없는 부분을 Claude 가 구상한다. (2.4, 2.5 절)
+* 저장소 페이지의 README.md 는 HTML 로 렌더링해서 보여준다.
+
+## 1.4 로그
+* 로그는 **유형별로 DB 에 저장**하고, 로그 조회 화면은 **DB 에서만** 조회한다.
+* 오류가 나면 DB 에 로그 기록을 시도한다. 기록에 실패해도 다시 시도하지 않는다.
+* 조회 대상 유형: 인증, Git 접근, 관리 작업, 오류 등 전부 (2.5 절의 유형 표 참고)
+
+## 1.5 Git 인증 방식 (AGENTS.md 118행이 이 절을 따르도록 지정함)
+
+git 클라이언트의 `credential.helper` 기능으로 인증 정보를 넘기고, 서버는 HTTP Basic 인증으로 검증한다.
+
+### 서버 측
+* `/git/...` 로 오는 모든 요청은 HTTP Basic 인증을 요구한다.
+  * **username = 사용자 ID**, **password = 토큰**
+  * 웹 로그인 비밀번호로는 git 인증을 할 수 없다.
+* 응답 규칙
+  | 상황 | 응답 |
+  |---|---|
+  | 인증 헤더 없음 | `401` + `WWW-Authenticate: Basic realm="GitCafe"` |
+  | ID 없음, 토큰 불일치, 토큰 미발급/무효화, 잠긴 사용자 | `401` (위와 같음) |
+  | 인증 성공, 저장소 권한 없음 | `403` |
+  | 저장소 없음 | `404` |
+* 토큰 형식: `SecureRandom` 32바이트를 16진수 소문자 64자로 표현한다.
+  셸 특수문자가 없어서 명령어에 그대로 붙여 넣어도 안전하다.
+* git 인증 실패는 AUTH 로그에 남긴다. 토큰이 충분히 길어 무차별 대입이 의미가 없으므로
+  웹 로그인 실패 차단 횟수에는 포함하지 않는다.
+* `user.name`, `user.email` 은 커밋 작성자 정보일 뿐이며, 서버는 이 값으로 인증하지 않는다.
+
+### 클라이언트 측 (정보수정 화면에 안내)
+정보수정 화면에는 **로그인한 사용자의 닉네임, 이메일, ID, 토큰, 서버 주소가 채워진 명령**을 복사할 수 있게 보여준다.
+`{서버}` 는 요청의 Host 헤더로 만든 `http://호스트:포트` 이다.
+```
+git config --global user.name "{닉네임}"
+git config --global user.email "{이메일}"
+git config --global --unset-all credential.{서버}.helper
+git config --global --add credential.{서버}.helper ""
+git config --global --add credential.{서버}.helper '!f() { echo username={ID}; echo password={토큰}; }; f'
+git clone {서버}/git/{고유ID}.git
+```
+* 3번째 줄: 이전에 등록한 GitCafe 용 helper 를 지운다. (토큰을 재발급한 뒤 다시 실행해도 항목이 쌓이지 않게 함)
+  처음 실행할 때는 지울 항목이 없어 오류 코드가 나오지만 무시해도 된다.
+* 4번째 줄: 빈 값은 앞에서 등록된 helper 목록을 비운다. Git for Windows 의 기본 helper(`manager`)가
+  GitCafe 서버 주소에 끼어들지 않게 하기 위한 것이다.
+* 5번째 줄: GitCafe 서버 주소에만 적용되는 helper 를 등록한다. git 은 `get` 요청일 때만 helper 출력을 읽으므로
+  단순히 ID 와 토큰을 출력해도 된다.
+* 작은따옴표 형식은 bash 와 PowerShell 에서 쓴다. cmd 용으로는 큰따옴표 버전도 함께 보여준다.
+  (실제 셸별 동작은 단계 6 에서 bash, PowerShell, cmd 로 확인한다)
+* 대안으로 `git config --global credential.helper store` 를 쓰고 처음 clone 할 때 ID 와 토큰을 직접 입력하는 방법도 함께 안내한다.
+
+-------------------------------------------------------------
+
+# 2. 잠정 결정사항 (Claude 제안, 이의 없으면 이대로 진행)
+
+## 2.1 라이브러리 구성 (2026-11-30 검증 완료)
+Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했다. (class major 52 = Java 8, 55 = Java 11)
+
+| 용도 | 좌표 | 사용 버전 | 라이선스 | 검증 결과 |
+|---|---|---|---|---|
+| DB | `com.h2database:h2` | **2.2.224** | MPL 2.0 / EPL 1.0 (이중) | major 52. 2.3.x 이상은 major 55 (Java 11 필요) |
+| Git | `org.eclipse.jgit:org.eclipse.jgit` | **5.13.5.202508271544-r** | EDL 1.0 (BSD-3-Clause) | major 52. 6.x 이상은 Java 11 필요 |
+| Git (JGit 전이 의존성) | `com.googlecode.javaewah:JavaEWAH` | 1.1.13 | Apache 2.0 | major 52 |
+| 로깅 API (JGit 전이 의존성) | `org.slf4j:slf4j-api` | **1.7.36** 으로 고정 | MIT | major 49. JGit 기본값은 1.7.30 |
+| 로깅 연결 | `org.slf4j:slf4j-jdk14` | **1.7.36** | MIT | major 49. slf4j 로그를 `java.util.logging` 으로 보냄 |
+| Markdown | `org.commonmark:commonmark` | **0.21.0** | BSD-2-Clause | major 51. 0.22.0 이상은 major 55 |
+
+* 위에 없는 라이브러리를 추가하려면 먼저 사용자 승인을 받고, Java 8 지원 여부와 라이선스를 같은 방식으로 확인한다.
+* slf4j 는 2.x 를 쓰지 않는다. (JGit 5.13 은 1.7 계열 API 기준)
+* 배포 형태: `java -jar gitcafe.jar` 로 실행되는 **단일 실행 jar** (maven-shade-plugin 사용 예정)
+* 빌드: pom.xml 의 컴파일러 설정을 `<release>8</release>` 로 바꿔 Java 9 이상 API 사용을 컴파일 단계에서 막는다.
+
+## 2.2 HTTP 서버 세부 (직접 구현 방침은 1.1 절에서 확정)
+* 지원 범위: 요청 라인/헤더 파싱, Content-Length 본문, **chunked 요청/응답**, **gzip 요청 본문 해제**
+  (git 클라이언트가 사용), keep-alive, 쿠키, URL 인코딩 폼(UTF-8), 정적 리소스(클래스패스)
+* 요청은 스레드 풀(`ExecutorService`)로 처리한다.
+* 요청 헤더 크기, 폼 본문 크기 등에 상한을 둔다. (git pack 본문은 스트리밍 처리하므로 상한 없음)
+* HTTPS 는 1차 범위에서 제외한다.
+
+## 2.3 Git 연동 (JGit)
+* 저장소는 bare 저장소로 `~/.gitcafe/repos/{고유ID}.git` 에 만든다.
+* Smart HTTP 프로토콜: JGit `UploadPack` / `ReceivePack` 을 **stateless RPC 모드**로 직접 호출한다.
+  * `GET  /git/{고유ID}.git/info/refs?service=git-upload-pack|git-receive-pack`
+  * `POST /git/{고유ID}.git/git-upload-pack`
+  * `POST /git/{고유ID}.git/git-receive-pack`
+  * 프로토콜 v0/v1 만 지원한다. v2 는 클라이언트가 v0 으로 자동 전환하므로 1차 범위에서 제외한다.
+* clone 주소: `http://{요청의 Host 헤더}/git/{고유ID}.git`
+* 인증 방식은 1.5 절을 따른다.
+* 권한
+  * 읽기(clone/fetch/pull): 소유자, 읽기 전용 권한 사용자, 푸시 허용 권한 사용자, 마스터
+  * 쓰기(push): 소유자, 푸시 허용 권한 사용자, 마스터
+* 저장소 페이지의 파일 목록과 내용은 JGit `TreeWalk` / `ObjectLoader` 로 기본 브랜치 HEAD 에서 읽는다.
+  * 빈 저장소이면 "아직 커밋이 없습니다" 안내와 clone 주소만 표시한다.
+  * 바이너리 파일이나 1MB 를 넘는 파일은 내용 대신 안내 문구를 표시한다.
+
+## 2.4 계정 / 권한 / 게시판 세부
+* **닉네임**: 고유값, 2~40자, `/` 사용 불가, `MASTER` 는 예약어 (마스터 전용)
+* **마스터 이메일**: 초기설정에서 받지 않으므로 NULL 을 허용한다. 정보수정에서 입력한다.
+  비어 있으면 git 설정 안내 화면에 경고를 표시한다. 일반 사용자는 이메일이 필수이다.
+* **비밀번호 정책**: 최소 8자, 조합 규칙 없음. PBKDF2WithHmacSHA256 + 사용자별 salt 로 저장한다.
+* **토큰 화면 위치**: 토큰 발급/재발급/조회는 **정보수정** 화면에서 한다. (AGENTS.md 70행 기준)
+* **사용자 삭제**: 그 사용자가 소유한 저장소가 있으면 삭제를 막고 소유자를 먼저 변경하도록 안내한다.
+  삭제할 때 그 사용자의 토큰과 저장소 권한 행은 함께 삭제한다. 게시글은 남기고 작성자를 "(삭제된 사용자)" 로 표시한다.
+* **잠금**: 잠긴 사용자는 웹 로그인과 git 접근이 모두 막힌다. 잠그는 순간 그 사용자의 웹 세션도 끊는다. 마스터는 잠글 수 없다.
+* **마스터의 저장소 권한**: 모든 저장소를 읽고 push 할 수 있다.
+  저장소 페이지의 설정 버튼은 AGENTS.md 대로 **소유자에게만** 보인다. 마스터는 관리 > 저장소 관리에서 관리한다.
+* **권한 없는 접근**: 저장소 페이지, 파일 보기, 설정 페이지에 권한 없이 접근하면 403 화면을 보여준다.
+* **저장소 설정 > 사용자 추가**: 사용자 **ID** 를 입력하고 권한 종류(읽기 전용/푸시 허용)를 선택한다.
+* **게시판**
+  * 초기설정 때 "공지사항"(관리자만 글 등록)과 "자유 게시판"(모든 사용자 등록)을 만든다.
+  * 공지사항은 로그인 후 첫 화면에 쓰이므로 **시스템 게시판**으로 지정하고 삭제할 수 없게 한다.
+  * "최상위 게시글"은 **가장 최근에 등록된 게시글**로 해석한다.
+  * 게시판 설정 항목: 이름, 표시 순서, 관리자만 등록 허용 여부
+  * 게시판을 삭제하면 그 게시판의 게시글도 함께 삭제한다. (삭제 전 확인)
+  * 게시글 기능: 목록(페이징), 읽기, 쓰기, 수정, 삭제. 수정과 삭제는 작성자 본인과 마스터만 할 수 있다.
+  * 게시글 본문은 Markdown 으로 작성하고 렌더링해서 보여준다. (HTML 원문 입력은 막는다)
+  * 댓글과 첨부파일은 1차 범위에서 제외한다.
+
+## 2.5 설정 / 로그 / 저장 경로
+* `~/.gitcafe` 디렉토리 구성
+  ```
+  ~/.gitcafe/
+    gitcafe.properties     서버 기동 설정 (포트, 바인딩 주소)
+    db/gitcafe.mv.db       H2 데이터 파일
+    repos/{고유ID}.git     bare 저장소
+    logs/gitcafe.0.log     파일 로그 (java.util.logging, UTF-8). 5MB 를 넘으면 gitcafe.1.log ... 로 밀려나며 최대 5개 유지
+  ```
+* **서버 기동 설정** (`gitcafe.properties`): 포트 기본값 8080, 바인딩 주소 기본값 `0.0.0.0`.
+  서버를 띄우기 전에 필요한 값이므로 DB 가 아닌 파일에 둔다.
+  기본 설정 화면에서 바꿀 수 있지만 재시작해야 적용된다.
+* **실행 중 설정** (DB 의 설정 테이블): 화면에서 바꾸면 바로 적용된다.
+  * 로그인 실패 차단 횟수 (기본 5회), 차단 판정 시간 범위 및 차단 시간 (기본 5분)
+  * 세션 만료 시간 (기본 30분)
+  * DB 로그 보관 기간 (기본 90일, 보관 기간이 지난 로그는 하루 1회 삭제)
+* **초기설정 완료 판정**: DB 에 마스터 계정이 있으면 완료로 본다. 테이블은 초기설정을 수행할 때 생성한다.
+* **세션**: 서버 메모리에 보관한다. (재시작하면 로그아웃됨)
+  쿠키는 HttpOnly + SameSite=Lax 로 설정하고, 모든 POST 요청에 CSRF 토큰을 검증한다.
+* **DB 로그 유형**
+  | 유형 코드 | 내용 |
+  |---|---|
+  | AUTH | 로그인 성공, 로그인 실패, 차단, 로그아웃, git 인증 실패 |
+  | GIT | clone/fetch, push (사용자, 저장소, IP, 결과) |
+  | ADMIN | 관리 작업 감사 기록 (사용자/저장소/게시판/설정 변경, 토큰 발급/무효화 등) |
+  | ERROR | 처리 중 발생한 오류 (스택트레이스 포함) |
+* 로그 조회 화면에서는 유형, 기간, 키워드로 필터링하고 페이징한다.
+* 비밀번호 오입력 기록은 로그와 별도인 로그인 실패 테이블에 남겨 차단 판정에 쓴다. (ID, IP, 발생일시)
+
+## 2.6 단계 1, 2 를 구현하면서 정한 사항
+구현 중에 결정이 필요했던 세부 사항이다. 코드에 이미 반영되어 있다.
+
+### DB
+* 사용자 ID, 닉네임, 이메일, 저장소 고유ID 는 **대소문자를 구분하지 않는 컬럼**(`VARCHAR_IGNORECASE`)이다.
+  `admin` 과 `ADMIN` 은 같은 값으로 보아 중복 등록을 막는다.
+  저장소 고유ID 는 디렉토리 이름이 되는데 Windows 가 디렉토리 이름의 대소문자를 구분하지 않기 때문에 꼭 필요하다.
+* 스키마 버전을 `GC_SETTING` 의 `schema.version` 키에 기록한다. (현재 1) 테이블 구조를 바꿀 때 변환 처리의 기준으로 쓴다.
+* H2 접속 계정은 고정값(`sa`, 빈 비밀번호)이다. DB 파일은 이 프로그램만 직접 연다.
+* 실행 중 설정의 키 이름 (`SettingKey` enum)
+  | 키 | 기본값 | 허용 범위 |
+  |---|---|---|
+  | `login.fail.max.count` | 5 | 1 ~ 1000 |
+  | `login.fail.window.minutes` | 5 | 1 ~ 1440 |
+  | `session.timeout.minutes` | 30 | 1 ~ 10080 |
+  | `log.retention.days` | 90 | 1 ~ 3650 |
+
+### HTTP 서버
+* 상한과 시간 제한 (`HttpServer`, `HttpRequestParser`, `HttpRequest` 의 상수)
+  | 항목 | 값 | 넘었을 때 |
+  |---|---|---|
+  | 요청 줄 | 8KB | 414 |
+  | 헤더 한 줄 / 전체 / 개수 | 8KB / 64KB / 100개 | 431 |
+  | URL 인코딩 폼 본문 | 2MB | 413 |
+  | 쿼리·폼 파라미터 개수 | 1000개 | 400 |
+  | 동시 연결 | 200개 | 새 연결을 바로 닫음 |
+  | 첫 요청 대기 / keep-alive 대기 / 본문 읽기 대기 | 30초 / 15초 / 60초 | 연결 종료 |
+  | 핸들러가 안 읽은 본문 버리기 | 1MB | 연결 종료 |
+* 요청 경로는 파싱 단계에서 정규화하고 검사한다. 핸들러는 정리된 경로만 받는다.
+  * 빈 조각(`//`)과 `.` 조각은 버린다. 그래서 `/login/` 과 `/login` 은 같은 주소이다.
+  * `..` 조각, 역슬래시, 제어 문자, 인코딩된 슬래시(`%2F`), 잘못된 UTF-8 은 400 으로 거부한다. (경로 조작 방지)
+* Host 헤더는 형식을 검사한다. (영문, 숫자, `. - _ : [ ]` 만 허용) clone 주소를 만들 때 그대로 써도 된다.
+* 접속자 IP 는 소켓의 상대 주소만 쓴다. `X-Forwarded-For` 같은 프록시 헤더는 신뢰하지 않는다.
+  (앞단에 프록시를 두면 모든 접속자가 프록시 IP 로 보여 IP 기준 차단이 한꺼번에 걸린다. 프록시 지원이 필요해지면 별도로 결정한다.)
+* Content-Length 와 Transfer-Encoding 이 함께 오거나 Content-Length 가 서로 다른 값으로 여러 번 오면 400 으로 거부한다.
+* HEAD 요청은 GET 으로 등록한 핸들러가 처리하고, 서버가 본문만 뺀다.
+* 리다이렉트는 303 See Other 를 쓴다. (POST 처리 후 GET 화면으로 보내는 용도)
+* 모든 응답에 넣는 기본 헤더: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`. 정적 리소스만 `Cache-Control: public, max-age=3600` 으로 덮어쓴다.
+* 응답을 보내는 도중 오류가 나면 본문 끝 표시를 보내지 않고 연결을 닫는다. (잘린 내용을 정상 응답으로 오해하지 않게 함)
+
+### 화면
+* 템플릿 문법: `{{이름}}` 은 HTML 이스케이프해서 넣고, `{{{이름}}}` 은 그대로 넣는다. 사용자 입력은 반드시 `{{이름}}` 을 쓴다.
+* 리소스 위치: 템플릿은 `src/main/resources/org/duckdns/hjow/gitcafe/web/templates/`,
+  정적 파일은 `src/main/resources/org/duckdns/hjow/gitcafe/web/static/` (주소는 `/static/...`)
+* 정적 파일은 `MimeTypes` 에 등록된 확장자만 내려보낸다. 새 종류의 파일을 추가하면 확장자도 등록해야 한다.
+* `/git/` 로 시작하는 주소의 오류는 HTML 화면이 아니라 한 줄짜리 텍스트로 응답한다. (git 클라이언트용)
+* 오류 화면에는 상태 코드와 안내 문구만 보여주고 예외 내용은 넣지 않는다. 예외는 파일 로그와 DB 로그(ERROR)에만 남긴다.
+
+-------------------------------------------------------------
+
+# 3. 미결정 사항 (사용자 확인 필요)
+
+현재 미결정 사항은 없다.
+
+해결된 항목 기록
+* 토큰 저장 방식 → 평문 저장, 언제든 조회 가능 (1.2 절)
+* HTTP 서버 구현 방식 → 직접 구현 (1.1 절)
+* AGENTS.md 문구 정리 → 사용자가 직접 수정함 (저장소 생성 항목 수, credential.helper 문구, 서드파티 라이선스 범위, 라이선스 제한 추가)
+
+-------------------------------------------------------------
+
+# 4. 설계 개요
+
+## 4.1 패키지 구조
+기본 패키지: `org.duckdns.hjow.gitcafe` (pom.xml 의 groupId 기준). 소스는 `src/main/java` 아래에 있다.
+| 패키지 | 역할 | 상태 |
+|---|---|---|
+| `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` | 구현됨 |
+| `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정) | 구현됨 |
+| `.db` | `Database`(H2 연결 풀), `Schema`(DDL). DAO 는 이후 단계에서 추가 | 일부 구현 |
+| `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
+| `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
+| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, 화면 핸들러 | 뼈대만 구현 |
+| `.web.view` | `Template`, `PageRenderer`(레이아웃), `Html`(이스케이프) | 구현됨 |
+| `.util` | `IoUtil`. 검증, 문자열 유틸은 이후 단계에서 추가 | 일부 구현 |
+| `.auth` | 비밀번호 해시, 세션, CSRF, 로그인 실패 차단, 토큰 | 단계 3 |
+| `.git` | JGit 연동 (저장소 생성/삭제, Smart HTTP 처리, 트리/파일 조회) | 단계 5, 6 |
+
+화면 HTML 은 외부 템플릿 엔진 없이, 클래스패스의 HTML 조각 파일에 값을 치환하는 단순 방식으로 만든다.
+CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안 함)
+
+### HTTP 패키지 사용법 (새 화면을 추가할 때)
+1. `HttpHandler` 를 구현한 핸들러 클래스를 `.web` 아래에 만든다. 요청별 상태는 필드에 두지 않는다.
+2. `WebApplication.registerRoutes` 에 주소를 등록한다.
+   * `router.get("/repo/{id}", handler)` : `{id}` 는 조각 하나를 받는 변수 → `request.getPathVariable("id")`
+   * `router.get("/repo/{id}/tree/{path*}", handler)` : `{path*}` 는 뒤의 경로 전체를 받는다. (비어 있을 수 있음)
+   * 여러 패턴이 맞으면 고정 조각이 많은 쪽이 우선한다. (`/repo/new` 가 `/repo/{id}` 보다 우선)
+3. 값 읽기: `getQueryParam`, `getFormParam`(POST 폼), `getCookie`, `getHeader`, `getRemoteAddress`, `getHost`
+4. 응답: `response.sendHtml(pageRenderer.render("제목", 내용HTML))`, `response.redirect("/주소")`,
+   길이를 모르는 큰 응답은 `response.getOutputStream()` (자동으로 chunked 전송)
+5. 오류로 끝내기: `throw new HttpException(HttpStatus.FORBIDDEN, "안내 문구")` → 공통 오류 화면이 나간다.
+6. 모든 요청에 적용할 처리는 `HttpFilter` 로 만들어 `WebApplication.registerFilters` 에 순서대로 등록한다.
+   필터가 로그인 사용자를 확인하면 `request.setAttribute(WebDispatcher.ATTR_USER_ID, 사용자ID)` 를 넣어 둔다. (오류 로그에 사용자 ID 가 남는다)
+7. Location 헤더 등 헤더 값에는 ASCII 만 쓸 수 있다. 한글 경로는 `UrlCodec.encodePath` 로 인코딩한다.
+
+## 4.2 DB 스키마 (구현됨: `Schema.java`)
+정확한 정의는 `Schema.java` 의 DDL 을 기준으로 한다. 테이블은 초기설정 때 `Database.createSchema()` 로 만든다.
+| 테이블 | 주요 컬럼 |
+|---|---|
+| `GC_USER` | USER_NO(PK, 자동 증가), USER_ID(UQ), NICKNAME(UQ), EMAIL(UQ, NULL 허용), PW_HASH, PW_SALT, PW_ITERATIONS, IS_MASTER, IS_LOCKED, CREATED_AT, UPDATED_AT |
+| `GC_TOKEN` | USER_NO(PK/FK, 사용자 삭제 시 함께 삭제), TOKEN(평문, UQ), ISSUED_AT |
+| `GC_LOGIN_FAIL` | FAIL_NO(PK), USER_ID, CLIENT_IP, FAILED_AT |
+| `GC_REPO` | REPO_NO(PK), REPO_ID(UQ), NAME, DESCRIPTION, OWNER_NO(FK, 소유 저장소가 있으면 사용자 삭제 불가), CREATED_AT |
+| `GC_REPO_PERM` | REPO_NO(FK), USER_NO(FK), PERM_TYPE(READ/PUSH), CREATED_AT, PK(REPO_NO, USER_NO). 저장소나 사용자 삭제 시 함께 삭제 |
+| `GC_BOARD` | BOARD_NO(PK), NAME, SORT_ORDER, ADMIN_ONLY_WRITE, IS_SYSTEM, CREATED_AT |
+| `GC_POST` | POST_NO(PK), BOARD_NO(FK, 게시판 삭제 시 함께 삭제), TITLE, CONTENT(CLOB), AUTHOR_NO(사용자 삭제 시 NULL), CREATED_AT, UPDATED_AT |
+| `GC_SETTING` | SETTING_KEY(PK), SETTING_VALUE |
+| `GC_LOG` | LOG_NO(PK), LOG_TYPE, LOG_LEVEL(INFO/WARN/ERROR), USER_ID, CLIENT_IP, MESSAGE(최대 1000자), DETAIL(CLOB), CREATED_AT |
+
+* 이메일의 "NULL 은 마스터만 허용" 규칙은 DB 제약이 아니라 입력 검증(단계 3, 8)에서 지킨다.
+* 초기설정 완료 여부는 `GC_USER` 에 `IS_MASTER = TRUE` 인 행이 있는지로 판정한다. (단계 3 에서 구현)
+
+## 4.3 웹 URL (초안)
+| URL | 화면 |
+|---|---|
+| `/setup` | 초기설정 (초기설정 전에는 모든 요청을 이곳으로 보냄) |
+| `/login`, `/logout` | 로그인 / 로그아웃 |
+| `/` | 로그인 직후 화면 (공지사항 최상위 게시글) |
+| `/repo/new` | 저장소 생성 |
+| `/repo/{고유ID}` , `/repo/{고유ID}/tree/{경로}`, `/repo/{고유ID}/blob/{경로}` | 저장소 페이지, 폴더, 파일 |
+| `/repo/{고유ID}/settings/users`, `/repo/{고유ID}/settings/delete` | 저장소 설정 |
+| `/board/{게시판번호}`, `/board/{게시판번호}/{글번호}` | 게시판 목록, 글 보기/쓰기/수정 |
+| `/me` | 정보수정 |
+| `/admin/users`, `/admin/repos`, `/admin/boards`, `/admin/settings`, `/admin/logs` | 관리 |
+| `/git/{고유ID}.git/...` | Git Smart HTTP |
+| `/static/...` | CSS/JS |
+
+-------------------------------------------------------------
+
+# 5. 진행 상황
+
+## 단계 0. 준비
+- [x] 요구사항 검토 및 구현 가능성 확인
+- [x] 결정사항 정리, PROGRESS.md 작성
+- [x] 미결정 사항 사용자 확인
+- [x] 라이브러리별 Java 8 지원 버전 및 라이선스 확인 (2.1 절)
+- [x] pom.xml 정비 (`release 8`, 의존성 추가, shade 플러그인으로 실행 jar 생성)
+- [x] LICENSE 작성 (Apache License 2.0 본문 + 서드파티 라이선스 고지), NOTICE 작성, `licenses/` 에 라이선스 전문 배치
+- [x] .gitignore 정비
+
+## 단계 1. 기반 (설정 / DB / 로그)
+- [x] `~/.gitcafe` 경로 관리, 하위 디렉토리 생성
+- [x] `gitcafe.properties` 읽기/쓰기 (포트, 바인딩 주소)
+- [x] H2 연결 관리 (파일 DB, 종료 시 정상 close)
+- [x] 스키마 생성 DDL (실행은 단계 3 의 초기설정에서 `Database.createSchema()` 호출)
+- [x] 파일 로그 설정 (`java.util.logging`, `~/.gitcafe/logs`)
+- [x] DB 로그 기록기 (유형별, 기록 실패 시 재시도 없음), 보관 기간 지난 로그 정리
+- [x] DB 설정 읽기/쓰기 (`DbSettings`, 메모리 캐시)
+- [x] 메인 클래스, 종료 훅
+
+## 단계 2. HTTP 서버
+- [x] 요청 파싱 (요청 라인, 헤더, Content-Length, chunked, gzip 본문, Expect: 100-continue)
+- [x] 응답 작성 (상태 코드, 헤더, 고정 길이 / chunked 스트리밍)
+- [x] keep-alive, 스레드 풀, 타임아웃, 크기 상한
+- [x] 라우터 (경로 패턴, 메소드), 필터
+- [x] 쿼리/폼 파싱 (UTF-8), 쿠키 읽기/쓰기, 리다이렉트
+- [x] 정적 리소스 제공
+- [x] HTML 레이아웃/템플릿 조립, HTML 이스케이프 유틸
+- [x] 공통 오류 화면 (403, 404, 500) 및 ERROR 로그 연동
+
+## 단계 3. 인증 / 세션 / 초기설정
+- [ ] 비밀번호 해시 (PBKDF2WithHmacSHA256 + salt)
+- [ ] 세션 관리 (메모리, 만료 시간 설정 반영)
+- [ ] CSRF 토큰 발급/검증
+- [ ] 초기설정 화면 및 처리 (테이블 생성, 마스터 계정 생성, 기본 게시판 생성, 기본 설정값 저장)
+- [ ] 로그인 / 로그아웃
+- [ ] 로그인 실패 기록 및 ID 기준, IP 기준 차단 (설정값 반영)
+- [ ] 잠긴 사용자 로그인 차단
+- [ ] AUTH 로그 기록
+
+## 단계 4. 대시보드 공통 / 정보수정
+- [ ] 공통 레이아웃 (상단 네비게이션 바: 닉네임, 로그아웃, 1레벨 메뉴, 2레벨 펼침)
+- [ ] 저장소 2레벨 메뉴 (`소유자닉네임/저장소이름`)
+- [ ] 커뮤니티 2레벨 메뉴 (게시판 목록)
+- [ ] 관리 메뉴 (마스터에게만 표시, 서버에서도 접근 차단)
+- [ ] 로그인 직후 화면 (공지사항 최상위 게시글, 없으면 빈 공간)
+- [ ] 정보수정 (닉네임, 이메일, 비밀번호 변경 및 검증)
+- [ ] 토큰 발급/재발급/조회 (평문 저장, 1.2 절)
+- [ ] git 설정 안내 표시 (1.5 절의 명령, 사용자 값 채움, bash/PowerShell 용과 cmd 용)
+
+## 단계 5. 저장소 (웹)
+- [ ] 입력 검증 (고유ID, 이름, 설명 규칙)
+- [ ] 저장소 생성 (DB 등록 + JGit bare 저장소 생성, 실패 시 정리)
+- [ ] 권한 판정 공통 로직 (소유자 / READ / PUSH / 마스터)
+- [ ] 저장소 페이지 (제목, 설정 버튼, 루트 파일 목록, clone 주소, README.md 렌더링)
+- [ ] 폴더 진입, 파일 내용 보기 (바이너리/대용량 처리, 경로 검증)
+- [ ] 빈 저장소 처리
+- [ ] 저장소 설정 > 사용자 관리 (목록, 권한 변경, 권한 철회, 추가)
+- [ ] 저장소 설정 > 저장소 삭제 (확인 후 DB 및 디렉토리 삭제, 로그인 직후 화면으로 이동)
+
+## 단계 6. Git Smart HTTP
+- [ ] Basic 인증 (ID + 토큰), 잠금/토큰 무효 확인, 1.5 절의 응답 규칙
+- [ ] `info/refs` 광고 (upload-pack, receive-pack)
+- [ ] `git-upload-pack` (clone / fetch / pull)
+- [ ] `git-receive-pack` (push, 권한 확인)
+- [ ] GIT 로그, git 인증 실패 AUTH 로그 기록
+- [ ] 실제 git 클라이언트 테스트: clone, push, pull, 빈 저장소 첫 push, 권한 없는 push 거부, 대용량 push (chunked)
+- [ ] credential.helper 안내 명령을 bash, PowerShell, cmd 에서 실제로 실행해 확인
+
+## 단계 7. 커뮤니티 (게시판)
+- [ ] 게시판 목록 (페이징)
+- [ ] 게시글 읽기 / 쓰기 / 수정 / 삭제 (권한 확인)
+- [ ] 관리자만 등록 허용 설정 반영
+- [ ] Markdown 렌더링 (HTML 원문 차단)
+
+## 단계 8. 관리
+- [ ] 사용자 관리: 목록, 생성, 수정(비밀번호 포함), 토큰 무효화, 잠금/해제, 삭제(소유 저장소 확인)
+- [ ] 저장소 관리: 전체 목록, 삭제, 소유자 변경, 사용자 추가(권한 허용)
+- [ ] 게시판 관리: 목록, 신설, 삭제(시스템 게시판 제외), 설정 변경
+- [ ] 기본 설정: 로그인 차단 기준, 세션 만료, 로그 보관 기간, 포트/바인딩 주소(재시작 안내)
+- [ ] 로그 조회: 유형/기간/키워드 필터, 페이징, 상세 보기
+- [ ] ADMIN 로그 기록
+
+## 단계 9. 마무리 / 검증
+- [ ] 모든 클래스, 필드, 상수, 생성자, 메소드의 한국어 javadoc 점검
+- [ ] `com.sun` 패키지 미사용 점검
+- [ ] Java 8 런타임 구동 테스트 (`C:\Program Files\Java\jdk1.8.0_202` 등)
+- [ ] Java 21 런타임 구동 테스트
+- [ ] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
+- [ ] 보안 점검 (XSS, CSRF, 경로 조작, 권한 우회, 차단 우회)
+- [ ] 사용 안내 문서 (README.md: 빌드, 실행, git 설정 방법)
+
+-------------------------------------------------------------
+
+# 6. 임시 인수인계 사항
+
+다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
+
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 2 완료)
+* **단계 1, 2 의 코드가 `src/main/java` 에 있다.** Java 파일 42개, 약 5,800줄이다. 구성은 4.1 절의 표를 본다.
+  화면 리소스(템플릿 3개, CSS 1개)는 `src/main/resources` 에 있다.
+* **디렉토리 구조를 Maven 표준으로 바꿨다.** (1.1 절) 처음에는 `src` 바로 아래에 소스와 리소스를 함께 두었다가 옮긴 것이다.
+  * 옮기면서 리소스의 클래스패스 경로에서 `resources` 단계를 뺐다: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
+    (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`)
+  * `pom.xml` 에서 `<sourceDirectory>src</sourceDirectory>` 를 지우고 리소스 디렉토리를 `src/main/resources` 로 지정했다.
+  * Eclipse 의 `.classpath` 도 새 구조(`src/main/java`, `src/main/resources`, `src/test/java`)로 고쳤다.
+    Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
+* **통합 테스트가 저장소에 들어 있다.** (6.2 절의 "통합 테스트" 참고)
+* 프로그램을 실행하면 HTTP 서버가 뜨고 `/` 에 임시 첫 화면이 나온다. 아직 초기설정, 로그인, 저장소 기능은 없다.
+  * `HomeHandler` 는 "서버 동작 중" 을 보여주는 **임시 화면**이다. 단계 3 에서 초기설정/로그인 흐름으로, 단계 4 에서 로그인 직후 화면으로 바꾼다.
+  * `WebApplication.registerFilters` 는 비어 있다. 단계 3 에서 초기설정 확인, 세션, CSRF 필터를 넣는다.
+  * 테이블은 아직 아무도 만들지 않는다. `Schema` 와 `Database.createSchema()` 만 준비되어 있고, 호출은 단계 3 의 초기설정 처리에서 한다.
+* 커밋 상태: 단계 0 까지 커밋되어 있다(`0단계 완료`). 단계 1, 2 의 변경(`src/`, `pom.xml`, `.classpath`, `PROGRESS.md`)은 아직 커밋하지 않았다.
+* `pom.xml`
+  * 의존성과 버전은 2.1 절 그대로이며 `<properties>` 에 모여 있다.
+  * JDK 9 이상으로 빌드하면 profile `jdk9plus-release8` 이 켜져 `--release 8` 로 컴파일한다. JDK 8 로도 빌드된다.
+  * `src/main/resources` 의 파일이 클래스패스 리소스로 들어간다. `src/test/java` 는 `target/test-classes` 로 컴파일되고 실행 jar 에는 들어가지 않는다.
+  * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
+* 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳을 함께 고친다.
+
+### 단계 1, 2 검증 결과
+통합 테스트(6.2 절)를 **Java 8(1.8.0_202)과 Java 21 양쪽에서** 실행했다. 두 런타임 모두 전부 통과했다. 디렉토리 구조를 바꾼 뒤에도 다시 실행해 통과를 확인했다.
+* 단계 1 (28개 항목): properties 생성/저장/재읽기, 잘못된 값 거부, 스키마 생성(두 번 실행해도 안전), 테이블 9개,
+  대소문자만 다른 ID 중복 거부, 외래 키 동작(소유자 삭제 불가, 토큰 함께 삭제), DB 설정 저장/캐시/범위 검사,
+  유형별 DB 로그 기록, 긴 값 자르기, 스택 트레이스 저장, 보관 기간 지난 로그만 삭제, DB 를 닫았다 다시 열어도 데이터 유지
+* 단계 2 curl 검사 (20개 항목): Content-Length 본문 3MB, chunked 본문 3MB, gzip 본문, gzip + chunked (모두 MD5 일치),
+  Expect: 100-continue, 폼 2MB 초과 413, 쿠키, chunked 스트리밍 응답 5MB, HTTP/1.0 스트리밍, HEAD, 리다이렉트,
+  필터 순서와 차단, 라우터 우선순위, 500 화면에 내부 정보가 없는지, 오류 메시지 이스케이프, 응답 헤더 삽입 차단
+* 단계 2 원시 소켓 검사 (43개 항목): 한글 경로/폼/쿼리, 잘못된 요청 줄, Host 검사, `..` 과 `%2e%2e` 경로,
+  Content-Length + Transfer-Encoding 동시 전송, 잘못된 chunk, 헤더 상한(414/431), 파이프라인 요청,
+  안 읽은 본문 버리기, 500 뒤 연결 종료, 동시 요청 150개, 유휴 keep-alive 연결이 15초 뒤 닫히는지
+* 실제 jar 실행: Java 8 과 21 에서 `/` 와 CSS 가 200 으로 응답했다. 같은 데이터 경로로 두 번 실행하면 안내 문구와 함께 종료 코드 1 로 끝난다.
+  포트가 이미 사용 중이면 안내 문구를 내고 종료 훅이 DB 를 닫는다. (같은 경로로 다시 실행되는 것으로 확인)
+* 모든 클래스, 필드, 상수, 생성자, 메소드에 javadoc 이 있는지 `javadoc -private -Xdoclint:all` 로 검사했다. 테스트 코드까지 포함해 경고 0건이다.
+  (주석이 없는 임시 파일로 이 검사가 private 멤버의 누락까지 잡아내는 것을 먼저 확인했다.)
+* `com.sun` 사용은 없다. (`grep -rn "com\.sun" src` 결과 없음)
+
+### 확인하지 못한 것
+* **실제 콘솔에서 Ctrl+C 로 종료했을 때의 동작.** 테스트 환경에서는 Ctrl+C 신호를 보낼 수 없어서, 종료 훅은 기동 실패(System.exit) 경로로만 확인했다.
+* **실제 Windows 콘솔 창에서 한글 로그가 깨지지 않는지.** 테스트는 출력을 파일로 받아 확인했다. (`ConsoleLogHandler` 는 이 문제를 피하려고 만든 것이다)
+* 요청 본문을 보내다 멈춘 클라이언트가 60초 뒤 끊기는지는 시간 관계로 확인하지 않았다. (15초 keep-alive 대기 종료는 확인함)
+
+## 6.2 개발 환경
+* 기본 JDK: Temurin 21 (`javac 21`). Java 8 용 JDK 도 설치되어 있다.
+  (`C:\Program Files\Java\jdk1.8.0_202`, `C:\Program Files\Java\jdk8u432-b06`)
+* Maven 3.8.8 (`C:\Apps\Maven`). 의존성은 Maven 로컬 저장소에 받아져 있다.
+* 빌드: `mvn package` 로 `target/gitcafe.jar` 를 만든다. JDK 8 로 빌드하려면 `JAVA_HOME` 을 JDK 8 경로로 지정한다.
+  실행은 `java -jar target/gitcafe.jar` 이다.
+* git 2.45.2 (Git for Windows). 실제 git 클라이언트 테스트에 사용한다. 서버 구현은 시스템 git 을 쓰지 않는다.
+* 셸: Windows. PowerShell 과 Git Bash 를 모두 쓸 수 있다.
+* Python 3.12.4 가 있다. **명령은 `python` 을 쓴다.** `python3` 은 이 PC 에서 Microsoft Store 안내용 빈 실행 파일이라 아무 일도 하지 않는다.
+
+### 통합 테스트
+* 구성
+  | 파일 | 역할 |
+  |---|---|
+  | `src/test/java/org/duckdns/hjow/gitcafe/IntegrationProbe.java` | 기동하면서 설정, DB, 로그 기능을 검사하고(28개 항목), 운영 코드의 HTTP 서버에 테스트용 주소를 등록해 띄운다 |
+  | `src/test/scripts/run-integration-tests.sh` | 위 프로그램을 임시 홈으로 실행하고, curl 검사(20개 항목)와 원시 소켓 검사를 돌린 뒤 결과를 요약한다 |
+  | `src/test/scripts/raw_http_test.py` | 비정상 요청, 한글 입력, 연결 유지 등을 원시 소켓으로 검사한다 (43개 항목, `slow` 를 주면 44개) |
+* 실행 방법 (Git Bash, 프로젝트 루트에서)
+  ```
+  mvn package
+  bash src/test/scripts/run-integration-tests.sh                                                      # PATH 의 java (Java 21)
+  bash src/test/scripts/run-integration-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java" 18081 slow   # Java 8, 느린 검사 포함
+  ```
+  인자는 순서대로 java 실행 파일, 포트(기본 18081), `slow`(15초가 걸리는 keep-alive 대기 검사 포함)이다.
+  모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
+* 필요한 도구: bash, curl, python. 임시 파일은 모두 `target/it-work` 아래에만 만든다.
+* **`mvn test` 로는 실행되지 않는다.** JUnit 같은 테스트 라이브러리를 쓰지 않았기 때문이다. (라이브러리 추가는 사용자 승인이 필요하다)
+  그래서 `mvn package` 는 테스트 코드를 컴파일만 하고, 실행은 위 스크립트로 따로 한다.
+* 새 기능을 만들면 `IntegrationProbe` 에 검사 항목이나 테스트용 주소를 추가하고, 스크립트에 호출을 추가한다.
+  기능을 고친 뒤에는 Java 8 과 Java 21 양쪽으로 실행해 본다.
+
+### 테스트할 때 지킬 것
+* **실제 홈 폴더의 `~/.gitcafe` 를 건드리지 않는다.** JVM 옵션 `-Duser.home=<임시 디렉토리>` 를 주면 그 아래에 `.gitcafe` 가 만들어진다.
+  포트는 그 디렉토리의 `.gitcafe/gitcafe.properties` 에 `server.port`, `server.bind=127.0.0.1` 을 미리 써 두어 바꾼다.
+* 실행 중인 `gitcafe.jar` 는 Windows 에서 파일이 잠긴다. 다시 빌드하기 전에 실행 중인 프로세스를 먼저 종료한다.
+* Git Bash 에서 `java -cp "a.jar;b"` 처럼 세미콜론이 든 인자를 넘길 때는 `MSYS_NO_PATHCONV=1` 을 붙이고 Windows 형식 절대 경로를 쓴다.
+* Windows 용 curl 은 명령행의 한글을 UTF-8 이 아닌 CP949 로 보낸다. 한글 입력 테스트는 Python 등 다른 클라이언트로 한다.
+  (서버는 잘못된 UTF-8 을 400 으로 거부하는 것이 정상이다)
+* 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
+
+## 6.3 다음 작업
+1. 단계 3 (인증 / 세션 / 초기설정)
+   * `.auth` 패키지: 비밀번호 해시(PBKDF2WithHmacSHA256, `GC_USER` 의 PW_HASH / PW_SALT / PW_ITERATIONS), 세션, CSRF, 로그인 실패 차단
+   * 사용자 DAO (`.db`)
+   * 필터: 초기설정 전이면 `/setup` 으로, 로그인 전이면 `/login` 으로 보낸다. `/static/` 과 `/git/` 은 예외로 둔다.
+   * 초기설정 처리: `Database.createSchema()` → 마스터 계정 생성 → 기본 게시판 2개 생성 → 기본 설정값 저장 → `DbSettings.clearCache()`
+   * 설정값은 `DbSettings.getInt(SettingKey.LOGIN_FAIL_MAX_COUNT)` 등으로 읽는다.
+
+## 6.4 주의사항
+* 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.
+  H2 2.3.x 이상, JGit 6.x 이상, commonmark 0.22.0 이상, slf4j 2.x 는 쓰지 않는다.
+* JGit jar 에는 Eclipse 서명이 들어 있다. pom.xml 의 shade 필터가 서명 파일을 제외한다. 이 필터를 지우면 실행할 때 SecurityException 이 난다.
+* H2 2.2.224 는 Multi-Release jar 라서 shade 한 jar 의 manifest 에도 `Multi-Release: true` 를 넣었다.
+* 우리 코드에서 `com.sun.*` 을 쓰지 않는다.
+* DB, 설정, 로그, 저장소 등 프로그램이 만드는 모든 파일은 `~/.gitcafe` 아래에만 둔다. (임시 파일 포함) 경로는 반드시 `GitCafeHome` 에서 얻는다.
+* 토큰은 평문 저장이므로 로그, 오류 화면, 예외 메시지에 토큰 값이 찍히지 않게 주의한다.
+  `HttpRequest.toString()` 은 쿼리 문자열을 빼고 "메소드 경로" 만 내놓으므로 로그에 써도 된다.
+* **javadoc**: 새로 만드는 클래스, 필드, 상수, 생성자, 메소드(private 포함)에 한국어 javadoc 을 단다.
+  익명 클래스 대신 람다를 쓰면 주석을 달 메소드가 생기지 않는다. 작업 후 아래 명령으로 누락을 확인한다. (경고 0건이어야 함)
+  ```
+  javadoc -quiet -private -Xdoclint:all -encoding UTF-8 --release 8 -cp target/gitcafe.jar -d target/it-work/javadoc $(find src/main/java src/test/java -name "*.java")
+  ```
+* **콘솔 로그**: JDK 기본 `ConsoleHandler` 를 쓰지 않는다. Java 18 이상에서 Windows 콘솔의 한글이 깨진다. `LogSetup` 이 등록하는 `ConsoleLogHandler` 를 쓴다.
+* **템플릿은 한 번 읽으면 메모리에 보관한다.** HTML 이나 CSS 를 고치면 다시 빌드하고 재시작해야 반영된다.
+* **DB 연결은 반드시 try-with-resources 로 닫는다.** 연결 풀은 최대 30개이고, 반납하지 않으면 10초 대기 후 예외가 난다.
+* **핸들러에서 예외를 직접 잡아 화면에 내보내지 않는다.** 그대로 던지면 `WebDispatcher` 가 파일 로그와 DB 로그에 남기고 500 화면을 보낸다.
+* HTTP 서버의 종료는 진행 중인 요청을 최대 5초 기다린 뒤 남은 연결을 끊는다.

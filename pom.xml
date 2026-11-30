@@ -1,0 +1,217 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.duckdns.hjow</groupId>
+  <artifactId>gitcafe</artifactId>
+  <version>0.0.1</version>
+  <packaging>jar</packaging>
+  <name>GitCafe</name>
+  <description>Local git server with web dashboard</description>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+    <!-- 실행 jar 의 메인 클래스 -->
+    <gitcafe.mainClass>org.duckdns.hjow.gitcafe.GitCafe</gitcafe.mainClass>
+
+    <!--
+      의존성 버전. 모두 Java 8 (class major 52 이하) 지원을 확인한 버전이다. (PROGRESS.md 2.1 절)
+      아래 버전보다 높이면 Java 11 이상이 필요해질 수 있으므로, 올리기 전에 반드시 확인한다.
+        - H2 2.3.x 이상, JGit 6.x 이상, commonmark 0.22.0 이상, slf4j 2.x : Java 8 미지원 또는 비호환
+    -->
+    <h2.version>2.2.224</h2.version>
+    <jgit.version>5.13.5.202508271544-r</jgit.version>
+    <slf4j.version>1.7.36</slf4j.version>
+    <commonmark.version>0.21.0</commonmark.version>
+  </properties>
+
+  <dependencies>
+    <!-- H2 Database (MPL 2.0 / EPL 1.0) -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>${h2.version}</version>
+    </dependency>
+
+    <!-- Eclipse JGit (EDL 1.0). JavaEWAH (Apache 2.0) 를 전이 의존성으로 가져온다. -->
+    <dependency>
+      <groupId>org.eclipse.jgit</groupId>
+      <artifactId>org.eclipse.jgit</artifactId>
+      <version>${jgit.version}</version>
+    </dependency>
+
+    <!-- SLF4J (MIT). JGit 이 기본으로 가져오는 1.7.30 대신 1.7.36 으로 고정한다. -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.version}</version>
+    </dependency>
+    <!-- SLF4J 로그를 java.util.logging 으로 보낸다. -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-jdk14</artifactId>
+      <version>${slf4j.version}</version>
+    </dependency>
+
+    <!-- commonmark-java (BSD 2-Clause). README.md 및 게시글 Markdown 렌더링 -->
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <!-- 실행 jar 파일 이름: target/gitcafe.jar -->
+    <finalName>gitcafe</finalName>
+
+    <!--
+      디렉토리 구조는 Maven 표준을 따른다.
+        src/main/java       Java 소스
+        src/main/resources  리소스 (HTML 조각, CSS, JS 등)
+        src/test/java       테스트 코드
+        src/test/resources  테스트용 리소스
+    -->
+    <resources>
+      <!-- 아래에 LICENSE 등을 추가로 지정하므로, 표준 리소스 디렉토리도 직접 적어 주어야 한다. -->
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- GitCafe 라이선스와 고지문을 jar 의 META-INF 에 포함한다. -->
+      <resource>
+        <directory>${project.basedir}</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+        </includes>
+      </resource>
+      <!-- 서드파티 라이브러리 라이선스 전문을 jar 의 META-INF/licenses 에 포함한다. -->
+      <resource>
+        <directory>licenses</directory>
+        <targetPath>META-INF/licenses</targetPath>
+      </resource>
+    </resources>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.3.1</version>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <!-- JDK 8 로 빌드할 때의 기본값. JDK 9 이상에서는 아래 profile 이 release 8 을 지정한다. -->
+          <source>1.8</source>
+          <target>1.8</target>
+          <encoding>UTF-8</encoding>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+      </plugin>
+
+      <!-- 모든 의존성을 하나로 묶은 실행 jar 를 만든다. (java -jar target/gitcafe.jar) -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <filters>
+                <filter>
+                  <!-- 서명 파일 (JGit 에 Eclipse 서명이 있음) 을 제외해야 실행 시 SecurityException 이 나지 않는다. -->
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>META-INF/*.EC</exclude>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                  </excludes>
+                </filter>
+                <!-- 아래 라이선스 파일은 META-INF/licenses 에 따로 넣으므로, GitCafe 라이선스와 혼동되지 않게 원래 위치에서 제외한다. -->
+                <filter>
+                  <artifact>org.eclipse.jgit:org.eclipse.jgit</artifact>
+                  <excludes>
+                    <exclude>about.html</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>org.commonmark:commonmark</artifact>
+                  <excludes>
+                    <exclude>META-INF/LICENSE.txt</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+              <transformers>
+                <!-- H2 의 META-INF/services/java.sql.Driver 등 서비스 파일을 병합한다. -->
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>${gitcafe.mainClass}</mainClass>
+                  <manifestEntries>
+                    <Implementation-Title>${project.name}</Implementation-Title>
+                    <Implementation-Version>${project.version}</Implementation-Version>
+                    <!-- H2 는 Multi-Release jar 이다. (Java 10, 21 용 최적화 클래스 포함, Java 8 에서는 무시됨) -->
+                    <Multi-Release>true</Multi-Release>
+                  </manifestEntries>
+                </transformer>
+              </transformers>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!--
+      JDK 9 이상으로 빌드할 때는 release 8 을 사용한다.
+      source/target 1.8 만으로는 Java 9 이상에서 추가된 API 를 실수로 써도 컴파일이 통과하므로,
+      release 8 로 Java 8 API 만 쓰도록 컴파일 단계에서 막는다.
+    -->
+    <profile>
+      <id>jdk9plus-release8</id>
+      <activation>
+        <jdk>[9,)</jdk>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <release>8</release>
+              <compilerArgs>
+                <!-- 최신 JDK 의 "source/target 8 은 곧 제거됨" 경고를 숨긴다. -->
+                <arg>-Xlint:-options</arg>
+              </compilerArgs>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

@@ -1,3 +1,4 @@
+
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
@@ -199,3 +200,68 @@
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+===============================================================================
+
+GitCafe
+Copyright 2026 HJOW
+
+GitCafe is licensed under the Apache License, Version 2.0 (the text above).
+
+===============================================================================
+THIRD-PARTY COMPONENTS
+===============================================================================
+
+GitCafe depends on and redistributes the following third-party libraries.
+These libraries are NOT covered by the Apache License, Version 2.0 above.
+Each library is licensed under its own license, and the full license texts
+are provided in the "licenses" directory (and in META-INF/licenses inside
+the distributed jar file).
+
+(GitCafe 가 사용/재배포하는 아래 라이브러리에는 위의 Apache License 2.0 이
+적용되지 않으며, 각 라이브러리 고유의 라이선스가 적용됩니다.
+라이선스 전문은 licenses 디렉토리에 있습니다.)
+
+-------------------------------------------------------------------------------
+Library      : H2 Database Engine 2.2.224 (com.h2database:h2)
+Copyright    : Copyright 2004-2023 H2 Group
+License      : Dual licensed under the Mozilla Public License 2.0 (MPL 2.0)
+               or the Eclipse Public License 1.0 (EPL 1.0)
+Website      : https://h2database.com/
+License file : licenses/H2-LICENSE.txt
+Note         : GitCafe uses the unmodified binary distribution of H2.
+               The source code of H2 is available at
+               https://github.com/h2database/h2database
+
+-------------------------------------------------------------------------------
+Library      : Eclipse JGit 5.13.5.202508271544-r (org.eclipse.jgit:org.eclipse.jgit)
+Copyright    : Copyright (c) 2007, Eclipse Foundation, Inc. and its licensors
+License      : Eclipse Distribution License 1.0 (EDL 1.0, BSD-3-Clause)
+               Includes SHA-1 UbcCheck, licensed under the MIT License
+               (Copyright (c) 2017 Marc Stevens, Dan Shumow)
+Website      : https://www.eclipse.org/jgit/
+License file : licenses/JGit-about.html
+
+-------------------------------------------------------------------------------
+Library      : JavaEWAH 1.1.13 (com.googlecode.javaewah:JavaEWAH)
+Copyright    : (c) 2009-2016 Daniel Lemire, Cliff Moon, David McIntosh,
+               Robert Becho, Colby Ranger, Veronika Zenz, Owen Kaser,
+               Gregory Ssi-Yan-Kai, and Rory Graves
+License      : Apache License, Version 2.0
+Website      : https://github.com/lemire/javaewah
+License file : licenses/JavaEWAH-LICENSE.txt
+
+-------------------------------------------------------------------------------
+Library      : SLF4J API 1.7.36, SLF4J JDK14 Binding 1.7.36
+               (org.slf4j:slf4j-api, org.slf4j:slf4j-jdk14)
+Copyright    : Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
+License      : MIT License
+Website      : https://www.slf4j.org/
+License file : licenses/SLF4J-LICENSE.txt
+
+-------------------------------------------------------------------------------
+Library      : commonmark-java 0.21.0 (org.commonmark:commonmark)
+Copyright    : Copyright (c) 2015, Atlassian Pty Ltd
+License      : BSD 2-Clause License
+Website      : https://github.com/commonmark/commonmark-java
+License file : licenses/commonmark-java-LICENSE.txt
