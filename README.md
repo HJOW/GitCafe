@@ -9,9 +9,9 @@ like a small, private GitHub.
 It is a single executable jar. It needs only a Java runtime: no system `git`, no servlet container,
 no external database server.
 
-> **Status: Git hosting is available.**
-> First-run setup, login, account profiles, repository browsing and permissions, and Git over HTTP are available.
-> Community boards and administration pages are planned.
+> **Status: all planned features are implemented.**
+> First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP, community boards
+> and administration pages are available.
 > [PROGRESS.md](PROGRESS.md) (in Korean) tracks the plan and what is done.
 
 ## Features
@@ -29,22 +29,24 @@ no external database server.
 * **Repository browser.** Lists files and folders on the default branch, shows file contents,
   renders the root `README.md`, and shows the clone URL.
 * **Repository settings.** The owner can add users, change their access (read-only or push), revoke it, or delete the repository.
-* **Community boards.** A notice board and a free board come with GitCafe. Posts are written in Markdown.
-  The latest notice appears on the home page after login.
+* **Community boards.** A notice board and a free board come with GitCafe. Posts are written in Markdown; HTML tags are not run.
+  The author and the master administrator can edit or delete a post. The latest notice appears on the home page after login.
 * **Profile page.** Change your nickname, email and password. Issue or reissue your Git token,
   and copy ready-made `git config` commands for your account.
 
 ### Administration (master administrator only)
 * **Users:** create, edit, reset passwords, revoke tokens, lock and unlock, delete. GitCafe has no self sign-up.
 * **Repositories:** see every repository on the server, delete them, change owners, grant access.
-* **Boards:** create and delete boards; choose whether only administrators can post.
-* **Settings:** login blocking limits, session timeout, log retention period, server port and bind address.
-* **Logs:** search the authentication, Git access, admin and error logs stored in the database.
+* **Boards:** create and delete boards, rename them, change their menu order, and choose whether only administrators can post.
+  The notice board cannot be deleted.
+* **Settings:** login blocking limits, session timeout and log retention period (applied immediately);
+  server port and bind address (applied after a restart).
+* **Logs:** search the authentication, Git access, admin and error logs stored in the database by type, date range and keyword.
 
 ## Design principles
 
 * **Pure Java.** Git operations go through [JGit](https://www.eclipse.org/jgit/). The server never calls a system `git`.
-* **Java 8 and later.** The source uses Java 8 syntax. The code is tested on Java 8 and Java 21.
+* **Java 8 and later.** The source uses Java 8 syntax. The code is tested on Java 8 and Java 25.
 * **Few dependencies.** No Spring and no servlet container. The HTTP server is built directly on `java.net.ServerSocket`.
   The only libraries are H2, JGit, commonmark-java and SLF4J, all under permissive licenses.
 * **One data folder.** The database, settings, repositories and log files are all kept in `.gitcafe`
@@ -66,8 +68,18 @@ java -jar target/gitcafe.jar
 Then open `http://localhost:8080/` in a browser.
 
 By default GitCafe listens on port `8080` on all network interfaces (`0.0.0.0`).
-To change this, stop GitCafe, edit `server.port` and `server.bind` in `~/.gitcafe/gitcafe.properties`, and start it again.
-The file is created with default values on the first run.
+To change this, save new values on the Administration > Settings page (관리 > 기본 설정), or stop GitCafe and edit `server.port` and `server.bind`
+in `~/.gitcafe/gitcafe.properties`. Either way, restart GitCafe to apply them. The file is created with default values on the first run.
+
+## Getting started
+
+The web interface is in Korean; menu names are given below in Korean in parentheses.
+
+1. Start GitCafe and open it in a browser. The setup page appears; choose the master administrator's ID and password.
+2. Log in as the master administrator and create user accounts under **Administration > Users** (관리 > 사용자 관리). There is no self sign-up.
+3. Users create repositories from **New repository** (저장소 생성), and grant other users read-only or push access in the repository settings.
+4. Each user issues a Git token on the **Profile** page (정보수정) and runs the commands shown there. (See "Using Git with GitCafe" below.)
+5. Post announcements in **Community > Notices** (커뮤니티 > 공지사항). The latest notice appears on the home page after login.
 
 GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network.
 
@@ -105,6 +117,20 @@ git clone '{server}/git/{repositoryId}.git'
 
 Another option: run `git config --global credential.helper store`,
 then enter your user ID and token when Git asks for them on the first clone.
+
+## For developers: running the tests
+
+There is no test library such as JUnit. Scripts start a real server and check it. Run them from the project root in Git Bash;
+they need bash, curl, Python 3 and git.
+
+```
+mvn package
+bash src/test/scripts/run-integration-tests.sh   # settings, database, logs, HTTP server
+bash src/test/scripts/run-web-tests.sh           # web pages and Git transport (with unit checks)
+bash src/test/scripts/run-jar-test.sh            # java -jar, restart, reset by deleting .gitcafe
+```
+
+Pass a java executable as the first argument to test with that runtime. See section 6.2 of [PROGRESS.md](PROGRESS.md) for details.
 
 ## Built with
 
