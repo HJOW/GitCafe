@@ -10,7 +10,8 @@ GitCafe 는 순수 Java 로 만든, 웹 대시보드를 갖춘 설치형 Git 서
 시스템에 `git` 을 설치하거나, 서블릿 컨테이너나 별도의 DB 서버를 준비할 필요가 없습니다.
 
 > **현재 상태: 계획한 기능을 모두 구현했습니다.**
-> 초기설정, 로그인, 정보수정, 저장소 탐색과 권한 관리, HTTP 를 통한 Git 사용, 커뮤니티 게시판, 관리 화면을 지원합니다.
+> 초기설정, 로그인, 정보수정, 저장소 탐색과 권한 관리, HTTP 를 통한 Git 사용, 커뮤니티 게시판, 관리 화면,
+> 영어/한국어 화면, 백업과 복원 스크립트를 지원합니다.
 > 계획과 진행 상황은 [PROGRESS.md](PROGRESS.md) 에 기록하고 있습니다.
 
 ## 기능
@@ -22,6 +23,8 @@ GitCafe 는 순수 Java 로 만든, 웹 대시보드를 갖춘 설치형 Git 서
 * 저장소마다 접근 권한을 관리합니다. 소유자, **읽기 전용** 또는 **푸시 허용** 권한을 받은 사용자, 마스터 관리자가 접근할 수 있습니다.
 
 ### 웹 대시보드
+* **영어와 한국어.** 브라우저의 언어 설정에 맞춰 화면 언어를 고릅니다. 상단 바의 언어 선택 상자로 바꿀 수 있고, 고른 언어는 브라우저에 저장됩니다.
+  Git 클라이언트에 보내는 오류 문구도 Git 의 언어 설정(`LANGUAGE`, `LANG` 등)을 따릅니다.
 * **자동 초기설정.** 처음 실행한 뒤 브라우저로 접속하면 초기설정 화면이 나오고, 여기서 마스터 관리자 계정을 만듭니다.
 * **로그인 보호.** 5분 안에 비밀번호를 5번 틀리면 5분 동안 로그인이 차단됩니다. 사용자 ID 기준과 접속자 IP 기준이 모두 적용됩니다.
   두 값은 관리자가 바꿀 수 있습니다.
@@ -88,6 +91,26 @@ GitCafe 는 HTTP 로만 통신하며 아직 HTTPS 를 지원하지 않습니다.
 
 `~` 는 사용자 홈 폴더입니다. Windows 에서는 `%USERPROFILE%` 이며, 예를 들어 `C:\Users\사용자명\.gitcafe` 입니다.
 
+## 백업과 복원
+
+`mvn package` 를 실행하면 `target/` 에 `gitcafe.jar` 와 함께 백업/복원 스크립트가 만들어집니다. **GitCafe 를 종료한 뒤** 실행합니다.
+
+| 스크립트 | 하는 일 |
+|---|---|
+| `gitcafe-backup.sh`, `gitcafe-backup.bat` | DB, 모든 저장소, `gitcafe.properties` 를 zip 파일 하나로 백업합니다. |
+| `gitcafe-restore.sh`, `gitcafe-restore.bat` | 백업 파일로 데이터를 되돌립니다. 지금 데이터는 `~/.gitcafe/before-restore-{일시}/` 로 옮겨 둡니다. |
+
+```
+sh target/gitcafe-backup.sh                     # 저장할 경로를 물어봅니다
+sh target/gitcafe-backup.sh /backup/gitcafe.zip
+target\gitcafe-restore.bat D:\backup\gitcafe.zip
+```
+
+* 경로를 주지 않으면 물어봅니다. `--yes` 를 붙이면 덮어쓰기와 복원 확인을 건너뜁니다.
+* 스크립트는 같은 폴더의 `gitcafe.jar` 를 씁니다. jar 위치는 `GITCAFE_JAR`, java 는 `JAVA_HOME`,
+  데이터 경로는 `JAVA_OPTS=-Duser.home=...` 로 바꿀 수 있습니다.
+* 파일 로그(`logs/`)는 백업하지 않습니다. DB 에 기록된 로그는 포함됩니다.
+
 ## GitCafe 에서 Git 사용하기
 
 정보수정 화면에서 Git 토큰을 발급받고 사용하는 셸에 맞는 명령을 복사합니다. clone 주소는 저장소 화면에서 확인할 수 있습니다.
@@ -122,6 +145,7 @@ mvn package
 bash src/test/scripts/run-integration-tests.sh   # 설정, DB, 로그, HTTP 서버
 bash src/test/scripts/run-web-tests.sh           # 웹 화면과 Git 전송 (단위 검사 포함)
 bash src/test/scripts/run-jar-test.sh            # java -jar 실행, 재기동, .gitcafe 삭제 후 초기화
+bash src/test/scripts/run-backup-test.sh         # 백업/복원 스크립트
 ```
 
 각 스크립트의 첫 인자로 java 실행 파일을 주면 그 런타임으로 검사합니다. 자세한 내용은 [PROGRESS.md](PROGRESS.md) 의 6.2 절에 있습니다.

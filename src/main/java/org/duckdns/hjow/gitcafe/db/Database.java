@@ -29,6 +29,9 @@ public final class Database {
     /** 연결이 모두 사용 중일 때 빈 연결을 기다리는 최대 시간. (초) */
     public static final int CONNECTION_WAIT_SECONDS = 10;
 
+    /** H2 오류 코드: 다른 프로세스가 DB 파일을 쓰고 있음 (DATABASE_ALREADY_OPEN_1). */
+    private static final int H2_ERROR_DATABASE_IN_USE = 90020;
+
     /** H2 접속 계정 이름. DB 파일은 이 프로그램만 직접 열기 때문에 고정 계정을 쓴다. */
     private static final String DB_USER = "sa";
 
@@ -167,6 +170,22 @@ public final class Database {
     public static boolean isUniqueViolation(SQLException e) {
         for (SQLException current = e; current != null; current = current.getNextException()) {
             if ("23505".equals(current.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 예외가 "다른 프로세스가 DB 파일을 쓰고 있음" (H2 오류 90020) 때문에 생긴 것인지 확인한다.
+     * 실행 중인 GitCafe 가 있는데 같은 데이터 경로로 다시 실행하거나 백업/복원 도구를 실행한 경우이다.
+     *
+     * @param e 확인할 예외
+     * @return 다른 프로세스가 DB 를 쓰고 있어서 열지 못한 경우 true
+     */
+    public static boolean isInUse(SQLException e) {
+        for (SQLException current = e; current != null; current = current.getNextException()) {
+            if (current.getErrorCode() == H2_ERROR_DATABASE_IN_USE) {
                 return true;
             }
         }

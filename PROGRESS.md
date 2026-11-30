@@ -459,6 +459,20 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   스크립트는 `mvn package` 때 `target/` 에 jar 와 함께 복사된다. (`gitcafe-backup.sh/.bat`, `gitcafe-restore.sh/.bat`)
 * **GitCafe 를 종료한 상태에서만** 실행한다. (H2 파일 DB 는 한 프로세스만 열 수 있다. 실행 중이면 안내하고 끝낸다)
 * 복원은 확인을 받은 뒤, 지금 데이터(DB, 저장소, 설정 파일)를 `~/.gitcafe/before-restore-{일시}/` 로 옮겨 두고 백업 내용으로 바꾼다.
+* 구현 (`tools` 패키지): `BackupTool`(명령줄, 질문과 확인, 종료 코드), `BackupWriter`(백업), `BackupRestorer`(검사와 복원),
+  `BackupFormat`(zip 구성과 항목 이름 규칙), `ToolException`(안내 문구). 문구는 `i18n/tool_{ko|en}.properties` 이며 OS 언어를 따른다.
+  (`-Dgitcafe.lang=ko|en` 으로 바꿀 수 있음)
+  * 종료 코드: 0 성공, 1 실패, 2 사용법 오류, 3 사용자가 취소함. `--yes` 는 덮어쓰기와 복원 확인을 건너뛴다.
+  * 백업 경로를 물을 때 빈 값이면 지금 폴더에 `gitcafe-backup-{일시}.zip`, 폴더를 주면 그 안에 만든다. 감싼 따옴표는 지운다.
+  * 백업은 같은 폴더의 `.part` 임시 파일에 쓴 뒤 이름을 바꾼다. 백업 정보(`gitcafe-backup.properties`)에 형식 버전 1, GitCafe/스키마 버전,
+    만든 일시, 저장소 수, 사용자 수를 적는다. 백업과 복원 사실은 DB 의 ADMIN 로그로 남긴다.
+  * 복원은 먼저 zip 의 **모든 항목 이름을 검사**한다. (허용: 백업 정보, `db/gitcafe.sql`, `gitcafe.properties`, `repos/{고유ID 형식}.git/...`.
+    `..`, 절대 경로, 역슬래시, 드라이브 문자는 거부) 그다음 `~/.gitcafe/restore-tmp-{일시}` 에 풀고, 새 H2 DB 에 `RUNSCRIPT` 를 실행해
+    마스터 관리자가 있는지, DB 의 저장소마다 디렉토리가 있는지 확인한 뒤에 바꾼다. 바꾸는 도중 실패하면 옮긴 것을 되돌린다.
+* 콘솔 입력은 `System.console()` 을 쓴다. (콘솔의 문자셋으로 읽으므로 Java 18 이상에서도 한글 경로가 깨지지 않음)
+  입력이 파이프이면 표준 입력을 `stdin.encoding` 문자셋으로 읽는다. Java 22 이상은 `Console.isTerminal()` 로 구분한다.
+* **.bat 파일은 ASCII 와 CRLF 로만 쓴다.** cmd 는 배치 파일을 콘솔 코드 페이지(CP949)로 읽으므로 UTF-8 한글 주석이 줄 해석을 깨뜨릴 수 있다.
+  `.gitattributes` 로 `*.bat` 은 CRLF, `*.sh` 는 LF 로 고정했다.
 
 -------------------------------------------------------------
 
@@ -661,7 +675,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
     `LANGUAGE=ko` 이면 `remote: 저장소를 찾을 수 없습니다.` 가 나오는 것을 확인했다. (git 은 401 의 본문은 보여주지 않는다)
   * 검사: 웹 `stage_i18n_sweep()` 이 영어로 모든 화면(GET 22, 오류 4, 일반 사용자 4), 입력 오류 POST 11, 안내 문구 4, 로그인 실패,
     git 응답 3종 x 3언어, 실제 git 2를 열어 사용자 데이터 외에 한글이 없는지 확인한다. 실행 jar 검사는 초기설정 화면을 영어로 확인한다.
-- [ ] 백업/복원 도구와 sh, bat 스크립트
+- [x] 백업/복원 도구와 sh, bat 스크립트
+  * `src/main/scripts/` 의 스크립트 4개를 `mvn package` 때 `target/` 에 복사한다. (maven-resources-plugin 의 copy-resources)
+  * 검사 `run-backup-test.sh`: 실행 중 거부(백업, 복원), 경로 인자/표준 입력, 덮어쓰기 거절과 `--yes`, zip 구성, `.gitcafe` 삭제 후 복원하고
+    다시 띄워 로그인/저장소/README/공지/git clone 확인, 확인 거절, `.bat` 으로 백업과 복원(이전 데이터 보관), 잘못된 파일 4종, 영어 안내, 사용법 오류
 
 ## 단계 9. 마무리 / 검증
 - [x] 모든 클래스, 필드, 상수, 생성자, 메소드의 한국어 javadoc 점검
@@ -826,6 +843,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   | `src/test/scripts/web_test.py` | 브라우저처럼 쿠키와 CSRF 토큰을 관리하며 화면 기능을 단계별 함수(`stage3()` ...)로 검사한다 |
 | `src/test/scripts/run-jar-test.sh` | **배포 형태 그대로** `java -jar target/gitcafe.jar` 를 임시 홈으로 띄워 처음 실행, 재기동, `.gitcafe` 삭제 후 초기화를 검사한다 (포트 18083) |
 | `src/test/scripts/jar_test.py` | 위 스크립트가 단계별(fresh, setup, persisted)로 부르는 HTTP/git 검사 |
+| `src/test/scripts/run-backup-test.sh` | `target/gitcafe-backup.sh`, `gitcafe-restore.sh`, `.bat` 을 실제로 실행해 백업/복원을 검사한다 (포트 18084, `jar_test.py` 를 같이 씀) |
 * 실행 방법 (Git Bash, 프로젝트 루트에서)
   ```
   mvn package
@@ -834,9 +852,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   bash src/test/scripts/run-web-tests.sh                                                              # PATH 의 java, 포트 18082
   bash src/test/scripts/run-web-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                # Java 8
   bash src/test/scripts/run-jar-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                 # 실행 jar, Java 8
+  bash src/test/scripts/run-backup-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"              # 백업/복원, Java 8
   ```
   모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
-* 필요한 도구: bash, curl, python, git. 임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work` 아래에만 만든다.
+* 필요한 도구: bash, curl, python, git. 임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work`, `target/backup-work` 아래에만 만든다.
 * **`mvn test` 로는 실행되지 않는다.** JUnit 같은 테스트 라이브러리를 쓰지 않았기 때문이다. (라이브러리 추가는 사용자 승인이 필요하다)
   그래서 `mvn package` 는 테스트 코드를 컴파일만 하고, 실행은 위 스크립트로 따로 한다.
 * 새 화면 기능을 만들면 `web_test.py` 에 단계 함수(`stage4()` 등)를 추가하고 아래쪽 실행 목록에 넣는다.

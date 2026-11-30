@@ -10,8 +10,8 @@ It is a single executable jar. It needs only a Java runtime: no system `git`, no
 no external database server.
 
 > **Status: all planned features are implemented.**
-> First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP, community boards
-> and administration pages are available.
+> First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP, community boards,
+> administration pages, English and Korean pages, and backup/restore scripts are available.
 > [PROGRESS.md](PROGRESS.md) (in Korean) tracks the plan and what is done.
 
 ## Features
@@ -23,6 +23,9 @@ no external database server.
 * Access per repository: the owner, users granted **read-only** or **push** access, and the master administrator.
 
 ### Web dashboard
+* **English and Korean.** The page language follows your browser's language setting. You can switch it with the language
+  menu in the top bar; your choice is saved in the browser. Error messages sent to Git clients follow Git's language
+  setting (`LANGUAGE`, `LANG` and so on).
 * **First-run setup.** On first launch, the browser shows a setup page where you create the master administrator account.
 * **Login protection.** After 5 wrong passwords within 5 minutes, login is blocked for 5 minutes, both for that user ID and for that IP address.
   An administrator can change both values.
@@ -94,6 +97,26 @@ GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network
 
 `~` is your home folder. On Windows this is `%USERPROFILE%`, for example `C:\Users\you\.gitcafe`.
 
+## Backup and restore
+
+`mvn package` also puts backup and restore scripts in `target/`, next to `gitcafe.jar`. **Stop GitCafe before running them.**
+
+| Script | What it does |
+|---|---|
+| `gitcafe-backup.sh`, `gitcafe-backup.bat` | Saves the database, all repositories and `gitcafe.properties` into one zip file. |
+| `gitcafe-restore.sh`, `gitcafe-restore.bat` | Restores the data from a backup file. The current data is moved to `~/.gitcafe/before-restore-{time}/`. |
+
+```
+sh target/gitcafe-backup.sh                     # asks where to save the file
+sh target/gitcafe-backup.sh /backup/gitcafe.zip
+target\gitcafe-restore.bat D:\backup\gitcafe.zip
+```
+
+* Without a path, the script asks for one. Add `--yes` to skip the overwrite and restore confirmations.
+* The scripts use the `gitcafe.jar` in the same folder. Set `GITCAFE_JAR` for another jar, `JAVA_HOME` for another Java,
+  and `JAVA_OPTS=-Duser.home=...` for another data folder.
+* File logs (`logs/`) are not backed up. Logs stored in the database are included.
+
 ## Using Git with GitCafe
 
 Issue a Git token on your profile page and copy the commands for your shell. Use the clone URL shown on the repository page.
@@ -128,6 +151,7 @@ mvn package
 bash src/test/scripts/run-integration-tests.sh   # settings, database, logs, HTTP server
 bash src/test/scripts/run-web-tests.sh           # web pages and Git transport (with unit checks)
 bash src/test/scripts/run-jar-test.sh            # java -jar, restart, reset by deleting .gitcafe
+bash src/test/scripts/run-backup-test.sh         # backup and restore scripts
 ```
 
 Pass a java executable as the first argument to test with that runtime. See section 6.2 of [PROGRESS.md](PROGRESS.md) for details.
