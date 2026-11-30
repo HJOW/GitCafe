@@ -1,22 +1,18 @@
 package org.duckdns.hjow.gitcafe.config;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.Reader;
-import java.io.Writer;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 import java.util.logging.Logger;
 
 /**
- * 서버 기동 설정(포트, 바인딩 주소)을 ~/.gitcafe/gitcafe.properties 파일에서 읽고 쓰는 클래스.
+ * 서버 기동 설정을 ~/.gitcafe/gitcafe.properties 파일에서 읽고 쓰는 클래스.
  *
  * <p>이 값들은 서버를 띄우기 전에 필요하므로 DB 가 아닌 파일에 둔다.
  * 값을 바꾸고 {@link #save()} 로 저장할 수 있지만, 바뀐 값은 GitCafe 를 재시작해야 적용된다.</p>
@@ -42,6 +38,9 @@ public final class ServerConfig {
 
     /** 설정 파일. */
     private final File file;
+
+    /** 시작할 때 읽어 둔 설정 항목. */
+    private final Properties properties = new Properties();
 
     /** 서버가 사용할 포트. */
     private int port = DEFAULT_PORT;
@@ -72,11 +71,10 @@ public final class ServerConfig {
             config.save();
             return config;
         }
-        Properties props = new Properties();
-        try (Reader reader = new InputStreamReader(new FileInputStream(config.file), StandardCharsets.UTF_8)) {
-            props.load(reader);
+        try (StringReader reader = new StringReader(read(config.file.toPath()))) {
+            config.properties.load(reader);
         }
-        String portText = props.getProperty(KEY_PORT);
+        String portText = config.properties.getProperty(KEY_PORT);
         if (portText != null) {
             try {
                 config.setPort(Integer.parseInt(portText.trim()));
@@ -84,7 +82,7 @@ public final class ServerConfig {
                 LOG.warning("설정 파일의 " + KEY_PORT + " 값이 올바르지 않아 기본값 " + DEFAULT_PORT + " 을 사용합니다: " + portText);
             }
         }
-        String bindText = props.getProperty(KEY_BIND_ADDRESS);
+        String bindText = config.properties.getProperty(KEY_BIND_ADDRESS);
         if (bindText != null) {
             try {
                 config.setBindAddress(bindText);
@@ -101,20 +99,150 @@ public final class ServerConfig {
      * @throws IOException 파일을 쓸 수 없는 경우
      */
     public synchronized void save() throws IOException {
-        Properties props = new Properties();
-        props.setProperty(KEY_PORT, String.valueOf(port));
-        props.setProperty(KEY_BIND_ADDRESS, bindAddress);
-        File parent = file.getParentFile();
-        Files.createDirectories(parent.toPath());
-        File temp = new File(parent, file.getName() + ".tmp");
-        try (Writer writer = new OutputStreamWriter(new FileOutputStream(temp), StandardCharsets.UTF_8)) {
-            props.store(writer, "GitCafe server settings (restart required after change)");
+        save(true);
+    }
+
+    /**
+     * 초기설정 전 지정한 포트만 저장한다.
+     *
+     * @throws IOException 파일을 쓸 수 없는 경우
+     */
+    public synchronized void savePort() throws IOException {
+        save(false);
+    }
+
+    /**
+     * 설정 파일에서 포트와 선택적으로 바인딩 주소를 바꾼다. 나머지 키, 주석, 줄바꿈을 그대로 둔다.
+     *
+     * @param saveBind 바인딩 주소도 저장할지 여부
+     * @throws IOException 파일을 읽거나 쓸 수 없는 경우
+     */
+    private void save(boolean saveBind) throws IOException {
+        Path path = file.toPath();
+        Path parent = path.getParent();
+        Files.createDirectories(parent);
+        String source = Files.exists(path) ? read(path) : "# GitCafe server settings (restart required after change)\n";
+        String updated = replaceProperty(source, KEY_PORT, Integer.toString(port));
+        if (saveBind) {
+            updated = replaceProperty(updated, KEY_BIND_ADDRESS, bindAddress);
         }
+        Path temp = Files.createTempFile(parent, file.getName() + ".", ".tmp");
         try {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            Files.write(temp, updated.getBytes(StandardCharsets.UTF_8));
+            try {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
+    }
+
+    /**
+     * UTF-8 설정 파일을 줄바꿈을 포함해 그대로 읽는다.
+     *
+     * @param path 설정 파일 경로
+     * @return 파일 내용
+     * @throws IOException 파일을 읽을 수 없는 경우
+     */
+    private static String read(Path path) throws IOException {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 여러 물리 줄에 걸칠 수 있는 properties 항목을 찾아 바꾼다.
+     *
+     * @param source 기존 파일 내용
+     * @param key 바꿀 키
+     * @param value 줄바꿈과 역슬래시가 없는 검증된 값
+     * @return 새 파일 내용
+     * @throws IOException 항목을 해석할 수 없는 경우
+     */
+    private static String replaceProperty(String source, String key, String value) throws IOException {
+        String[] lines = source.split("(?<=\\n)|(?<=\\r)(?!\\n)");
+        String defaultEnding = lines.length == 0 ? "" : lineEnding(lines[0]);
+        if (defaultEnding.isEmpty()) {
+            defaultEnding = System.lineSeparator();
+        }
+        String replacement = key + "=" + value;
+        StringBuilder result = new StringBuilder(source.length() + replacement.length() + 2);
+        boolean found = false;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            String leading = line.trim();
+            if (leading.isEmpty() || leading.startsWith("#") || leading.startsWith("!")) {
+                result.append(line);
+                continue;
+            }
+            StringBuilder entry = new StringBuilder(line);
+            while (i + 1 < lines.length && continues(line)) {
+                line = lines[++i];
+                entry.append(line);
+            }
+            Properties property = new Properties();
+            property.load(new StringReader(entry.toString()));
+            if (property.containsKey(key)) {
+                result.append(replacement).append(lineEnding(line));
+                found = true;
+            } else {
+                result.append(entry);
+            }
+        }
+        if (!found) {
+            if (result.length() > 0 && lineEnding(source).isEmpty()) {
+                // 줄 끝의 홀수 역슬래시가 다음 항목을 이어 읽게 하지 않는다.
+                result.append(defaultEnding);
+                if (continues(lines[lines.length - 1])) {
+                    result.append(defaultEnding);
+                }
+            } else if (lines.length > 0 && continues(lines[lines.length - 1])) {
+                result.append(defaultEnding);
+            }
+            result.append(replacement).append(defaultEnding);
+        }
+        return result.toString();
+    }
+
+    /**
+     * 물리 줄 끝에 있는 줄바꿈을 반환한다.
+     *
+     * @param line 물리 줄
+     * @return CRLF, LF, CR 또는 빈 문자열
+     */
+    private static String lineEnding(String line) {
+        if (line.endsWith("\r\n")) {
+            return "\r\n";
+        }
+        if (line.endsWith("\n") || line.endsWith("\r")) {
+            return line.substring(line.length() - 1);
+        }
+        return "";
+    }
+
+    /**
+     * 줄 끝의 이스케이프가 다음 줄을 이어 읽게 하는지 확인한다.
+     *
+     * @param line 항목에 속한 물리 줄
+     * @return 줄 끝의 역슬래시 개수가 홀수이면 true
+     */
+    private static boolean continues(String line) {
+        int end = line.length() - lineEnding(line).length();
+        int start = end;
+        while (start > 0 && line.charAt(start - 1) == '\\') {
+            start--;
+        }
+        return (end - start) % 2 != 0;
+    }
+
+    /**
+     * 시작할 때 읽은 부가 설정 값을 반환한다.
+     *
+     * @param key 설정 키
+     * @return 파일의 값. 없으면 null.
+     */
+    String getProperty(String key) {
+        return properties.getProperty(key);
     }
 
     /**
@@ -133,10 +261,20 @@ public final class ServerConfig {
      * @throws IllegalArgumentException 범위를 벗어난 값인 경우
      */
     public synchronized void setPort(int port) {
+        requirePort(port);
+        this.port = port;
+    }
+
+    /**
+     * 저장 또는 실행에 쓸 포트의 범위를 검사한다.
+     *
+     * @param port 검사할 포트
+     * @throws IllegalArgumentException 포트가 1~65535 범위 밖인 경우
+     */
+    static void requirePort(int port) {
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("포트는 1 이상 65535 이하여야 합니다: " + port);
         }
-        this.port = port;
     }
 
     /**

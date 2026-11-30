@@ -34,7 +34,7 @@ public final class Messages {
     private static final String BASE_PATH = "/org/duckdns/hjow/gitcafe/i18n/";
 
     /** 문구 묶음의 영역 목록. 영역마다 언어별 파일이 하나씩 있어야 한다. */
-    static final String[] AREAS = {"common", "auth", "account", "repo", "board", "admin", "git", "tool"};
+    static final String[] AREAS = {"common", "auth", "account", "repo", "board", "admin", "git", "tool", "startup"};
 
     /** 이 클래스의 로거. */
     private static final Logger LOG = Logger.getLogger(Messages.class.getName());

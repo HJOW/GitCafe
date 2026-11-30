@@ -1,5 +1,7 @@
 package org.duckdns.hjow.gitcafe.i18n;
 
+import java.util.Locale;
+
 /**
  * 웹 화면이 지원하는 언어. 화면 언어는 {@link org.duckdns.hjow.gitcafe.web.LanguageFilter} 가 요청마다 정한다.
  *
@@ -67,5 +69,18 @@ public enum Lang {
             }
         }
         return null;
+    }
+
+    /**
+     * 명령줄 안내의 언어를 정한다. 시스템 속성 gitcafe.lang 이 있으면 그 값을, 없으면 OS 언어를 따른다.
+     *
+     * @return 한국어 OS 이면 한국어, 그 밖에는 영어. 지원되는 시스템 속성 값이 있으면 해당 언어.
+     */
+    public static Lang forConsole() {
+        Lang chosen = fromCode(System.getProperty("gitcafe.lang"));
+        if (chosen != null) {
+            return chosen;
+        }
+        return "ko".equals(Locale.getDefault().getLanguage()) ? KO : EN;
     }
 }

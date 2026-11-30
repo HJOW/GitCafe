@@ -7,9 +7,12 @@ import java.util.logging.Logger;
 
 import org.duckdns.hjow.gitcafe.config.GitCafeHome;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
+import org.duckdns.hjow.gitcafe.config.StartupOptions;
 import org.duckdns.hjow.gitcafe.db.Database;
 import org.duckdns.hjow.gitcafe.git.GitEnvironment;
 import org.duckdns.hjow.gitcafe.http.HttpServer;
+import org.duckdns.hjow.gitcafe.i18n.Lang;
+import org.duckdns.hjow.gitcafe.i18n.Messages;
 import org.duckdns.hjow.gitcafe.log.LogSetup;
 import org.duckdns.hjow.gitcafe.web.WebApplication;
 
@@ -53,12 +56,26 @@ public final class GitCafe {
     /**
      * GitCafe 를 시작한다. 기동에 실패하면 원인을 출력하고 종료 코드 1 로 끝낸다.
      *
-     * @param args 명령행 인자. 사용하지 않는다.
+     * @param args 포트와 도움말을 지정하는 명령행 인자
      */
     public static void main(String[] args) {
+        Lang lang = Lang.forConsole();
+        StartupOptions options;
+        try {
+            options = StartupOptions.parse(args, lang);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.err.println(Messages.get(lang, "startup.usage"));
+            System.exit(2);
+            return;
+        }
+        if (options.isHelp()) {
+            System.out.println(Messages.get(lang, "startup.usage"));
+            return;
+        }
+
         Database database = null;
-        HttpServer server = null;
-        GitCafeContext context = null;
+        boolean shutdownHookRegistered = false;
         try {
             GitCafeHome home = GitCafeHome.resolve();
             home.ensureDirectories();
@@ -77,16 +94,20 @@ public final class GitCafe {
                 }
                 throw e;
             }
-            context = new GitCafeContext(home, config, database, getVersion());
+            int savedPort = config.getPort();
+            if (options.getPort() != null) {
+                config.setPort(options.getPort());
+            }
+            GitCafeContext context = new GitCafeContext(home, config, database, getVersion());
+            boolean setupComplete = context.getInitialSetup().isComplete();
             context.getRepoStorage().purgeTrash();
 
             WebApplication application = new WebApplication(context);
-            server = new HttpServer(config.getBindAddress(), config.getPort(), application.getHandler());
+            HttpServer server = new HttpServer(config.getBindAddress(), config.getPort(), application.getHandler());
 
-            final HttpServer hookServer = server;
-            final GitCafeContext hookContext = context;
             Runtime.getRuntime().addShutdownHook(
-                    new Thread(() -> shutdown(hookServer, hookContext), "gitcafe-shutdown"));
+                    new Thread(() -> shutdown(server, context), "gitcafe-shutdown"));
+            shutdownHookRegistered = true;
 
             try {
                 server.start();
@@ -95,21 +116,34 @@ public final class GitCafe {
                         + ") 을 열 수 없습니다. 이미 사용 중인지 확인하거나 " + config.getFile()
                         + " 의 " + ServerConfig.KEY_PORT + " 값을 바꿔 주세요.", e);
             }
+            if (options.getPort() != null) {
+                if (setupComplete) {
+                    LOG.info("이번 실행에만 포트 " + config.getPort() + " 을 씁니다. 저장된 포트는 " + savedPort + " 입니다.");
+                } else {
+                    config.savePort();
+                }
+            }
             context.getDbLogger().startCleanup(context.getDbSettings());
 
             String host = config.getBindAddress().equals("0.0.0.0") || config.getBindAddress().equals("::")
                     ? "localhost" : config.getBindAddress();
+            if (host.indexOf(':') >= 0) {
+                host = "[" + host + "]";
+            }
             LOG.info(NAME + " 시작 완료. 브라우저에서 http://" + host + ":" + server.getPort()
                     + "/ 로 접속하세요. (종료: Ctrl+C)");
-            if (!context.getInitialSetup().isComplete()) {
+            if (!setupComplete) {
                 LOG.info("아직 초기설정 전입니다. 브라우저로 접속해 마스터 관리자 계정을 만들어 주세요.");
             }
         } catch (Throwable e) {
             LOG.log(Level.SEVERE, NAME + " 시작 실패: " + e.getMessage(), e);
             System.err.println(NAME + " 시작 실패: " + e.getMessage());
             // System.exit 가 종료 훅을 실행하므로, 훅이 등록된 뒤라면 정리는 훅이 맡는다.
-            if (context == null && database != null) {
-                database.close();
+            if (!shutdownHookRegistered) {
+                if (database != null) {
+                    database.close();
+                }
+                LogSetup.shutdown();
             }
             System.exit(1);
         }

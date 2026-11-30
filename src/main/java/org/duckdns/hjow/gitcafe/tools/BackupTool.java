@@ -83,7 +83,7 @@ public final class BackupTool {
      * @param args 명령(backup 또는 restore), 경로, 옵션
      */
     public static void main(String[] args) {
-        System.exit(new BackupTool(toolLang()).run(args));
+        System.exit(new BackupTool(Lang.forConsole()).run(args));
     }
 
     /**
@@ -291,19 +291,6 @@ public final class BackupTool {
      */
     private String text(Msg msg) {
         return Messages.get(lang, msg);
-    }
-
-    /**
-     * 안내 문구의 언어를 정한다. 시스템 속성 gitcafe.lang 이 있으면 그것을, 없으면 OS 언어를 따른다.
-     *
-     * @return 한국어 OS 이면 한국어, 그 밖에는 영어
-     */
-    static Lang toolLang() {
-        Lang chosen = Lang.fromCode(System.getProperty("gitcafe.lang"));
-        if (chosen != null) {
-            return chosen;
-        }
-        return "ko".equals(Locale.getDefault().getLanguage()) ? Lang.KO : Lang.EN;
     }
 
     /**
