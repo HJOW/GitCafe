@@ -32,19 +32,23 @@ no external database server.
 * **Repository browser.** Lists files and folders on the default branch, shows file contents,
   renders the root `README.md`, and shows the clone URL.
 * **Repository settings.** The owner can add users, change their access (read-only or push), revoke it, or delete the repository.
-* **Community boards.** A notice board and a free board come with GitCafe. Posts are written in Markdown; HTML tags are not run.
+* **Community boards.** A notice board and a free board come with GitCafe. They are created with the Korean names
+  공지사항 (notices) and 자유 게시판 (free board); board names are data, so they look the same in both languages.
+  Rename them under Administration > Boards. Posts are written in Markdown; HTML tags are not run.
   The author and the master administrator can edit or delete a post. The latest notice appears on the home page after login.
 * **Profile page.** Change your nickname, email and password. Issue or reissue your Git token,
   and copy ready-made `git config` commands for your account.
 
 ### Administration (master administrator only)
-* **Users:** create, edit, reset passwords, revoke tokens, lock and unlock, delete. GitCafe has no self sign-up.
+* **Users:** create, edit, reset passwords (optionally revoking the Git token too), revoke tokens, lock and unlock, delete.
+  GitCafe has no self sign-up. The master administrator changes their own password on the Profile page, which asks for the current one.
 * **Repositories:** see every repository on the server, delete them, change owners, grant access.
 * **Boards:** create and delete boards, rename them, change their menu order, and choose whether only administrators can post.
   The notice board cannot be deleted.
 * **Settings:** login blocking limits, session timeout and log retention period (applied immediately);
   server port and bind address (applied after a restart).
 * **Logs:** search the authentication, Git access, admin and error logs stored in the database by type, date range and keyword.
+  Log messages are recorded in Korean, whatever the page language.
 
 ## Design principles
 
@@ -71,20 +75,27 @@ java -jar target/gitcafe.jar
 Then open `http://localhost:8080/` in a browser.
 
 By default GitCafe listens on port `8080` on all network interfaces (`0.0.0.0`).
-To change this, save new values on the Administration > Settings page (관리 > 기본 설정), or stop GitCafe and edit `server.port` and `server.bind`
+To change this, save new values on the Administration > Settings page, or stop GitCafe and edit `server.port` and `server.bind`
 in `~/.gitcafe/gitcafe.properties`. Either way, restart GitCafe to apply them. The file is created with default values on the first run.
 
 ## Getting started
 
-The web interface is in Korean; menu names are given below in Korean in parentheses.
+The pages are shown in English or Korean, following your browser's language setting.
+To switch, choose a language in the menu at the top right.
 
 1. Start GitCafe and open it in a browser. The setup page appears; choose the master administrator's ID and password.
-2. Log in as the master administrator and create user accounts under **Administration > Users** (관리 > 사용자 관리). There is no self sign-up.
-3. Users create repositories from **New repository** (저장소 생성), and grant other users read-only or push access in the repository settings.
-4. Each user issues a Git token on the **Profile** page (정보수정) and runs the commands shown there. (See "Using Git with GitCafe" below.)
-5. Post announcements in **Community > Notices** (커뮤니티 > 공지사항). The latest notice appears on the home page after login.
+2. Log in as the master administrator and create user accounts under **Administration > Users**. There is no self sign-up.
+3. Users create repositories from **New repository**, and grant other users read-only or push access in the repository settings.
+4. Each user issues a Git token on the **Profile** page and runs the commands shown there. (See "Using Git with GitCafe" below.)
+5. Post announcements in the notice board under **Community** (공지사항 by default). The latest notice appears on the home page after login.
 
-GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network.
+## Security notes
+
+* GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network.
+* Web login passwords are stored as PBKDF2 hashes. **Git tokens are stored in plain text in the database** so that users can
+  see them again on the Profile page, so keep the data folder (`~/.gitcafe`) and backup files readable only by you.
+* Every request that changes data is checked with a CSRF token, and pages are sent with a Content-Security-Policy that allows
+  only GitCafe's own scripts and styles.
 
 ## Data directory
 
@@ -94,6 +105,9 @@ GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network
 | `~/.gitcafe/db/` | H2 database files |
 | `~/.gitcafe/repos/{id}.git` | Bare Git repositories |
 | `~/.gitcafe/logs/` | Log files (rotated at 5 MB, up to 5 files kept) |
+| `~/.gitcafe/jgit.config` | JGit internal settings (file system measurements and so on) |
+| `~/.gitcafe/trash/` | Repositories being deleted are moved here first (emptied on startup) |
+| `~/.gitcafe/before-restore-{time}/` | The data that was there before a restore (only after a restore; delete it once checked) |
 
 `~` is your home folder. On Windows this is `%USERPROFILE%`, for example `C:\Users\you\.gitcafe`.
 
@@ -116,6 +130,9 @@ target\gitcafe-restore.bat D:\backup\gitcafe.zip
 * The scripts use the `gitcafe.jar` in the same folder. Set `GITCAFE_JAR` for another jar, `JAVA_HOME` for another Java,
   and `JAVA_OPTS=-Duser.home=...` for another data folder.
 * File logs (`logs/`) are not backed up. Logs stored in the database are included.
+* Messages are shown in Korean when the OS language is Korean, and in English otherwise.
+  (Override with `JAVA_OPTS=-Dgitcafe.lang=ko` or `en`.)
+* Exit codes: 0 success, 1 failure, 2 usage error, 3 cancelled.
 
 ## Using Git with GitCafe
 
