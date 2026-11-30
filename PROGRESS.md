@@ -97,16 +97,16 @@ git clone {서버}/git/{고유ID}.git
 * 5번째 줄: GitCafe 서버 주소에만 적용되는 helper 를 등록한다. git 은 `get` 요청일 때만 helper 출력을 읽으므로
   단순히 ID 와 토큰을 출력해도 된다.
 * 작은따옴표 형식은 bash 와 PowerShell 에서 쓴다. cmd 용으로는 큰따옴표 버전도 함께 보여준다.
-  (실제 셸별 동작은 단계 6 에서 bash, PowerShell, cmd 로 확인한다)
 * 대안으로 `git config --global credential.helper store` 를 쓰고 처음 clone 할 때 ID 와 토큰을 직접 입력하는 방법도 함께 안내한다.
 * **단계 4 에서 셸별로 실제 실행해 확인한 결과** (2026-11-30, git 2.47.1, Windows PowerShell 5.1)
   * bash, cmd 는 위 명령 그대로 동작한다.
   * **Windows PowerShell 5.1 은 빈 문자열 인자(`""`)를 git 에 넘기지 않아** 4번째 줄이 "wrong number of arguments" (종료 코드 129) 로 실패한다.
-    그래서 PowerShell 용 명령은 4번째 줄만 중지 구문을 써서 `git --% config --global --add credential.{서버}.helper ""` 로 보여준다.
-    (`--%` 뒤는 명령줄을 그대로 넘기므로 PowerShell 7 에서도 같은 결과가 된다. PowerShell 7 은 이 PC 에 없어 확인하지 못했다)
+    단계 4 에서는 중지 구문을 써서 `git --% config --global --add credential.{서버}.helper ""` 로 처리했다.
   * 정보수정 화면은 bash / PowerShell / cmd 세 벌을 보여준다. 값과 설정 키는 셸에 맞는 따옴표(bash, PowerShell 은 작은따옴표, cmd 는 큰따옴표)로 감싼다.
   * 시스템 설정에 `credential.helper=manager` 가 있는 상태에서 세 셸 모두 명령을 두 번 실행한 뒤 `git credential fill` 이 GitCafe 의 ID 와 토큰을 돌려주는 것을 확인했다.
-    (실제 clone / push 확인은 단계 6 에서 한다)
+* **단계 6 의 PowerShell 안내**: PowerShell 7.6 의 기본 Windows 모드에서는 위 중지 구문이 빈 값 대신 따옴표 두 글자를 등록했다.
+  정보수정 화면은 `$PSNativeCommandArgumentPassing` 값이 `Standard` 또는 `Windows` 이면 빈 문자열 `''` 을 직접 전달하고,
+  Windows PowerShell 5.1 등 기존 방식에서는 `--%` 를 쓴다. 실제 clone / push 검증 결과는 6.1 절에 있다.
 
 -------------------------------------------------------------
 
@@ -279,8 +279,8 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * CSRF 토큰: 로그인 후에는 세션마다 만든 토큰, 로그인 전(로그인, 초기설정 화면)에는 `GCCSRF` 쿠키의 난수를 쓴다. (서버 메모리를 쓰지 않는 이중 제출 방식)
   폼 필드 이름은 `_csrf` 이다. `/git/` 와 `/static/` 은 검사하지 않는다.
 * 로그아웃은 **POST `/logout` 만** 받는다. (다른 사이트의 링크 하나로 로그아웃되지 않게)
-* 필터 순서: `SetupFilter` → `SessionFilter` → `LoginRequiredFilter` → `CsrfFilter`.
-  로그인 없이 쓸 수 있는 주소는 `/login`, `/setup`, `/static/`, `/git/` 이다. (`/git/` 은 단계 6 에서 Basic 인증을 한다)
+* 필터 순서: `SetupFilter` → `GitAuthFilter` → `SessionFilter` → `LoginRequiredFilter` → `AdminFilter` → `CsrfFilter`.
+  웹 세션 없이 접속하는 주소는 `/login`, `/setup`, `/static/`, `/git/` 이다. (`/git/` 은 Basic 인증을 한다)
 * 초기설정 전에는 모든 화면 요청을 `/setup` 으로 보낸다. `/git/` 은 503 텍스트로 응답하고, 이 503 은 오류 로그로 남기지 않는다.
 
 ### 화면 공통
@@ -331,7 +331,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 
 ### 권한
 * 권한 판정은 `RepoAccess.roleOf` 한 곳에서 한다. (잠긴 사용자 → NONE, 소유자 → OWNER, 마스터 → MASTER, 권한 행 → READ/PUSH)
-  단계 6 의 git 접근도 이 판정을 쓴다.
+  Git Smart HTTP 도 이 판정을 쓴다.
 * 저장소 설정(사용자 관리, 삭제)은 **소유자만** 쓸 수 있다. 마스터도 소유자가 아니면 403 이다. (2.4 절 대로 관리 메뉴에서 관리)
 * 사용자 추가는 ID 로 한다. 소유자, 마스터, 이미 목록에 있는 사용자, 없는 ID 는 안내 문구와 함께 거부한다.
   권한 변경/철회 폼은 사용자 일련번호(`userNo`)를 보낸다.
@@ -349,6 +349,21 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * **README 의 표(GFM table)는 렌더링되지 않는다.** commonmark 기본 기능에 표가 없기 때문이다.
   필요하면 `commonmark-ext-gfm-tables` (같은 0.21.0, BSD-2-Clause) 를 추가해야 하며, 라이브러리 추가는 사용자 승인이 필요하다. (미결정 3 절)
 * `/raw/` 는 이미지(png, jpg, jpeg, gif, webp, bmp, ico, 최대 10MB)만 내려보낸다. 스크립트를 실행할 수 있는 SVG 와 HTML 은 404 이다.
+
+## 2.10 단계 6 을 구현하면서 정한 사항
+
+* `GitAuthFilter` 는 초기설정 확인 뒤 `/git/` 요청의 Basic ID 와 토큰을 검사한다. 요청마다 현재 사용자와 토큰을 DB 에서 읽고,
+  실패 시 같은 401 응답과 Basic 인증 챌린지를 보낸다. AUTH 로그에는 인증 정보 없음 또는 실패를 남기며 웹 로그인 실패 집계와는 별도로 처리한다.
+* `GitHttpHandler` 는 참조 광고와 각 RPC 에서 DB 의 고유ID 로 저장소를 열고 권한을 검사한다. 지원하지 않는 서비스는 403,
+  RPC 의 요청 MIME 형식 오류는 415 이다. 인증, 권한, MIME 검사 후에만 RPC 본문을 읽는다.
+* 프로토콜 v0/v1 의 stateless RPC 를 지원한다. v2 를 요청하는 Git 클라이언트에는 v0 광고를 보낸다.
+  JGit pack 은 기존 HTTP 스트림으로 읽고 쓰며, gzip 요청 본문과 chunked 전송을 지원한다.
+* 새 bare 저장소의 HEAD 는 main 으로 시작한다. 빈 저장소를 clone 한 작업 디렉토리의 초기 브랜치 이름은 클라이언트 설정을 따른다.
+  push 후 HEAD 가 아직 커밋을 가리키지 않으면 그 push 에서 반영된 첫 브랜치에 연결한다. 이미 유효한 HEAD 와 태그만 추가된 경우의 HEAD 는 유지한다.
+* `RepoStorage.lockFor` 는 대소문자를 정규화한 저장소 고유ID 해시로 고정 크기의 읽기/쓰기 잠금 목록에서 선택한다.
+  읽기와 광고는 읽기 잠금, push 와 삭제는 쓰기 잠금을 쓴다. 삭제는 Git 전송 중 잠금을 즉시 얻지 못하면 기존의 사용 중 안내를 반환한다.
+* GIT 로그에는 사용자 ID, 접속 IP, 저장소, 서비스, 요청 완료 또는 권한 거부를 기록한다. push 의 참조 반영 개수도 기록하며
+  일부 또는 전부가 거부되면 WARN 으로 남긴다. 인증 헤더나 토큰은 기록하지 않는다.
 
 -------------------------------------------------------------
 
@@ -378,13 +393,14 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
 | `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
 | `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
-| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), 필터 5개(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
+| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), 화면 필터(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
 | `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
 | `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
 | `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPages`(공통) | 구현됨 |
+| `.web.git` | `GitAuthFilter`(Basic 인증), `GitHttpHandler`(권한, 참조 광고, upload-pack, receive-pack) | 구현됨 |
 | `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
 | `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시), `Sizes`(크기 표시) | 구현됨 |
-| `.git` | `GitEnvironment`(JGit 실행 환경), `RepoStorage`(bare 저장소 디렉토리), `RepoBrowser`(HEAD 의 폴더/파일 읽기). Smart HTTP 처리는 단계 6 | 일부 구현 |
+| `.git` | `GitEnvironment`(JGit 실행 환경), `RepoStorage`(bare 저장소 디렉토리), `RepoBrowser`(HEAD 의 폴더/파일 읽기) | 구현됨 |
 
 DB 작업은 DAO 의 static 메소드에 연결을 넘겨 호출한다: `User u = database.execute(conn -> UserDao.findByUserId(conn, id));`
 여러 작업을 한 트랜잭션으로 묶으려면 `database.inTransaction(conn -> { ...; return null; })` 를 쓴다. (예외가 나면 롤백)
@@ -505,14 +521,13 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] 저장소 설정 > 저장소 삭제 (확인 후 DB 및 디렉토리 삭제, 로그인 직후 화면으로 이동)
 
 ## 단계 6. Git Smart HTTP
-- [ ] Basic 인증 (ID + 토큰), 잠금/토큰 무효 확인, 1.5 절의 응답 규칙
-- [ ] `info/refs` 광고 (upload-pack, receive-pack)
-- [ ] `git-upload-pack` (clone / fetch / pull)
-- [ ] `git-receive-pack` (push, 권한 확인)
-- [ ] GIT 로그, git 인증 실패 AUTH 로그 기록
-- [ ] 실제 git 클라이언트 테스트: clone, push, pull, 빈 저장소 첫 push, 권한 없는 push 거부, 대용량 push (chunked)
-- [ ] credential.helper 안내 명령을 bash, PowerShell, cmd 에서 실제로 실행해 확인
-  * 단계 4 에서 설정 등록과 `git credential fill` 결과까지는 세 셸 모두 확인했다. (1.5 절) 실제 clone / push 로 마무리한다.
+- [x] Basic 인증 (ID + 토큰), 잠금/토큰 무효 확인, 1.5 절의 응답 규칙
+- [x] `info/refs` 광고 (upload-pack, receive-pack)
+- [x] `git-upload-pack` (clone / fetch / pull)
+- [x] `git-receive-pack` (push, 권한 확인)
+- [x] GIT 로그, git 인증 실패 AUTH 로그 기록
+- [x] 실제 git 클라이언트 테스트: clone, push, pull, 빈 저장소 첫 push, 권한 없는 push 거부, 대용량 push (chunked)
+- [x] credential.helper 안내 명령을 bash, PowerShell 5.1·7.6, cmd 에서 실제 clone / push 로 확인
 
 ## 단계 7. 커뮤니티 (게시판)
 - [ ] 게시판 목록 (페이징)
@@ -536,8 +551,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [ ] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
 - [ ] 보안 점검 (XSS, CSRF, 경로 조작, 권한 우회, 차단 우회)
 - [ ] 사용 안내 문서 (README.md: 빌드, 실행, git 설정 방법)
-  * 소개 문서 `README.md`(영어), `README.ko.md`(한국어)는 작성되어 있다. 기능을 완성하면 "현재 상태" 안내와 "(예정)" 표시를 걷어내고,
-    단계 6 에서 확인한 실제 git 설정 명령으로 두 문서를 함께 고친다.
+  * 소개 문서 두 언어판에 단계 6 에서 확인한 Git 설정을 반영했다. 게시판과 관리 기능이 완료되면 두 언어판의 현재 상태 안내를 갱신한다.
 
 -------------------------------------------------------------
 
@@ -545,27 +559,24 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 5 완료)
-* **단계 5 (저장소 웹) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 6 완료)
+* **단계 6 (Git Smart HTTP) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
   * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
   * 로그인하면 상단 바(메뉴 5개, 닉네임, 로그아웃)와 공지사항(시스템 게시판의 최근 글, 없으면 빈 공간)이 나온다.
   * 정보수정(`/me`)에서 닉네임, 이메일, 비밀번호를 바꾸고 git 토큰을 발급/재발급하며, 셸별 git 설정 명령을 복사할 수 있다.
   * 저장소를 만들고(`/repo/new`), 저장소 페이지에서 파일과 폴더, README 를 보고, 설정에서 사용자 권한을 주거나 저장소를 지울 수 있다.
-  * **아직 `git clone`/`push` 는 안 된다.** 저장소 페이지의 clone 주소(`/git/{고유ID}.git`)는 단계 6 에서 동작하게 만든다.
-    (테스트는 bare 디렉토리에 시스템 git 으로 직접 push 해서 내용을 넣는다)
+  * 저장소 페이지에 표시되는 `/git/{고유ID}.git` 주소로 clone, fetch, pull, push 할 수 있다. 정보수정에서 발급받은 토큰과 저장소 권한을 쓴다.
   * **"준비 중" 화면**: 게시판(`/board/{번호}`)과 관리 5개 화면은 아직 `ComingSoonHandler` 이다. (단계 7, 8)
-  * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 2.9 절(단계 5), 패키지 구성은 4.1 절, 주소는 4.3 절에 있다.
-  * **사용자 확인이 필요할 수 있는 변경**: 1.5 절(확정)의 PowerShell 명령은 PowerShell 5.1 에서 4번째 줄이 실패해서 `--%` 를 쓰도록 바꿨다. (1.5 절 끝에 기록)
-    또 닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없게 했다. (2.8 절)
+  * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 2.9 절(단계 5), 2.10 절(단계 6), 패키지 구성은 4.1 절, 주소는 4.3 절에 있다.
+  * PowerShell 용 Git 설정 명령은 셸의 인자 전달 방식에 맞춰 빈 helper 를 등록한다. (1.5 절)
+    닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없다. (2.8 절)
   * **미결정 사항 1건**: README 의 표 렌더링을 위한 라이브러리 추가 여부 (3 절)
 * 소스 구조는 Maven 표준(1.1 절)이다. 리소스의 클래스패스 경로: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
   (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`). Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
 * **통합 테스트가 두 벌 있다.** 기반/HTTP 서버용(`run-integration-tests.sh`)과 웹 화면용(`run-web-tests.sh`). (6.2 절)
-* **소개 문서 `README.md`(영어)와 `README.ko.md`(한국어)를 작성했다.** (2026-11-30)
+* **소개 문서 `README.md`(영어)와 `README.ko.md`(한국어)를 갱신했다.** (2026-11-30)
   * 두 문서의 맨 위에 서로 이동하는 언어 링크가 있다. 내용은 같게 유지한다.
-  * 아직 만들지 않은 기능은 "목표 기능" 으로 소개하고, 맨 위의 "현재 상태: 개발 초기 단계" 안내와
-    "GitCafe 에서 Git 사용하기 (예정)" 절에 미완성임을 표시해 두었다.
-  * 단계 9 의 "사용 안내 문서" 항목은 git 설정 방법을 실제로 확인한 뒤(단계 6) 마무리해야 하므로 완료 표시하지 않았다.
+  * 상태 안내에 Git 원격 사용을 반영하고, 정보수정에서 토큰을 발급받아 셸별 명령으로 접속하는 방법을 설명했다.
 * `pom.xml`
   * 의존성과 버전은 2.1 절 그대로이며 `<properties>` 에 모여 있다.
   * JDK 9 이상으로 빌드하면 profile `jdk9plus-release8` 이 켜져 `--release 8` 로 컴파일한다. JDK 8 로도 빌드된다.
@@ -573,6 +584,16 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
+
+### 단계 6 검증 결과
+* Git for Windows 2.47.1 로 실제 clone, fetch, pull, push 를 실행했다. Git Bash, Windows PowerShell 5.1, cmd,
+  PowerShell 7.6 에서 정보수정의 명령으로 임시 Git 설정을 등록하고 같은 설정으로 각각 clone 과 push 를 수행했다.
+* 빈 저장소 clone, topic 브랜치 첫 push 와 이후 체크아웃, v1 clone, gzip upload-pack, 읽기 전용 push 거부,
+  푸시 권한 부여 후 push, 3 MiB chunked push 와 pull 결과의 바이트 일치, 인증 실패와 잠금/토큰 무효화,
+  AUTH/GIT 로그와 토큰 미기록, Git 전송 중 삭제 거부 및 종료 후 삭제를 확인했다.
+* Java 8(1.8.0_202)과 Java 25 에서 각각 단위 검사 63개와 웹·Git 시나리오 278개가 통과했다.
+  기반/HTTP 통합 테스트도 두 런타임에서 통과했다.
+  Java 8 의 기반/HTTP 통합 테스트에는 60초 본문 대기 검사도 포함했다. Javadoc 경고 0건, `com.sun` 사용 없음.
 
 ### 단계 5 검증 결과
 웹 화면 테스트를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행해 모두 통과했다. (단위 63개, 웹 226개 항목, 단계 3, 4 포함)
@@ -644,7 +665,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 빌드: `mvn package` 로 `target/gitcafe.jar` 를 만든다. JDK 8 로 빌드하려면 `JAVA_HOME` 을 JDK 8 경로로 지정한다.
   실행은 `java -jar target/gitcafe.jar` 이다.
 * git (Git for Windows, `/mingw64/bin/git`). 실제 git 클라이언트 테스트에 사용한다. 서버 구현은 시스템 git 을 쓰지 않는다.
-* 셸: Windows. PowerShell 과 Git Bash 를 모두 쓸 수 있다.
+* 셸: Windows PowerShell 5.1, PowerShell 7.6, Git Bash, cmd.
 * Python 3.13 (`C:\Program Files\Python\313`). **명령은 `python` 을 쓴다.** (`python3` 이 Microsoft Store 안내용 빈 실행 파일인 PC 가 있다)
 
 ### 통합 테스트
@@ -673,7 +694,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   시간이 걸리는 동작은 `WebProbe.unitChecks` 에서 가짜 시계로 검사한다. 기능을 고친 뒤에는 Java 8 과 최신 Java 양쪽으로 실행해 본다.
 * `web_test.py` 는 접속자 IP 기준 차단을 보려고 127.0.0.2, 127.0.0.3 을 출발 주소로 쓴다. (Windows 에서 동작 확인함)
   비밀번호 오류 검사 뒤에는 `GC_LOGIN_FAIL` 을 비워 다음 검사가 차단되지 않게 한다.
-* `web_test.py` 는 테스트 쪽에서 시스템 git 을 쓴다. (단계 4 의 안내 명령 실행, 단계 5 의 내용 push)
+* `web_test.py` 는 테스트 쪽에서 시스템 git 을 쓴다. (안내 명령 실행, 단계 5 의 내용 준비, 단계 6 의 실제 Smart HTTP 전송)
   사용자의 git 설정을 건드리지 않도록 항상 `GIT_CONFIG_GLOBAL` 을 `target/web-work/shell` 아래 임시 파일로 바꿔서 실행한다.
   Windows 에는 `C:\Windows\System32\bash.exe`(WSL)가 있으므로 bash 는 `shutil.which('bash')` 의 절대 경로로 실행한다.
 * 화면을 눈으로 확인하려면: `WebProbe` 를 띄우고 데이터를 만든 뒤, 헤드리스 Chrome 으로
@@ -690,16 +711,11 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 6 (Git Smart HTTP)
-   * `/git/{고유ID}.git/...` 주소를 `WebApplication.registerRoutes` 에 등록한다. 필터들은 `/git/` 을 이미 건너뛴다.
-     (초기설정 전 503, 세션/로그인/CSRF 검사 없음) 오류는 `ErrorPages` 가 텍스트로 응답한다.
-   * 인증: Basic 헤더의 ID 로 `UserDao.findByUserId`, 토큰은 `TokenDao.find` 의 값과 `SecureTokens.constantTimeEquals` 로 비교한다.
-     잠긴 사용자, 토큰 없음은 401. 응답 규칙은 1.5 절.
-   * 권한: `RepoAccess.roleOf` → `canRead()` (upload-pack), `canPush()` (receive-pack). 저장소는 `RepoStorage.open(repo.getRepoId())` 로 열고 반드시 닫는다.
-   * 요청 본문은 `HttpRequest.getBodyStream()` (chunked, gzip 이 풀린 상태), 응답은 `HttpResponse.getOutputStream()` (chunked).
-   * 빈 저장소에 main 이 아닌 브랜치를 처음 push 하면 HEAD 가 비어 있게 된다. 화면은 `RepoBrowser` 가 대신 보여주지만,
-     clone 할 때를 위해 첫 push 때 HEAD 를 그 브랜치로 맞출지 정한다.
-   * 단계 4 에서 확인한 셸별 안내 명령으로 실제 clone / push 를 확인하고 README.md, README.ko.md 의 "(예정)" 표시를 정리한다.
+1. 단계 7 (커뮤니티 게시판)
+   * `WebApplication.registerRoutes` 의 `/board/{boardNo}` 임시 핸들러를 게시판 화면으로 연결한다.
+   * `BoardDao`, `PostDao` 와 기존 세션, CSRF, Markdown 처리를 활용한다. 상세 기준은 2.4 절과 단계 7 체크리스트에 있다.
+2. 단계 8 (관리 화면)
+   * 저장소를 삭제하는 관리 기능에서도 `RepoService.delete` 를 호출해 Git 전송 중 파일이 옮겨지지 않도록 한다.
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

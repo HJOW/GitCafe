@@ -9,10 +9,9 @@ like a small, private GitHub.
 It is a single executable jar. It needs only a Java runtime: no system `git`, no servlet container,
 no external database server.
 
-> **Status: early development.**
-> The foundation is finished: configuration, the embedded H2 database, logging and the built-in HTTP server.
-> First-run setup, login, repositories, Git over HTTP, the community boards and the admin pages are not built yet.
-> The features below describe what GitCafe is being built to do.
+> **Status: Git hosting is available.**
+> First-run setup, login, account profiles, repository browsing and permissions, and Git over HTTP are available.
+> Community boards and administration pages are planned.
 > [PROGRESS.md](PROGRESS.md) (in Korean) tracks the plan and what is done.
 
 ## Features
@@ -83,25 +82,26 @@ GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network
 
 `~` is your home folder. On Windows this is `%USERPROFILE%`, for example `C:\Users\you\.gitcafe`.
 
-## Using Git with GitCafe (planned)
+## Using Git with GitCafe
 
-When this part is built, your profile page will show these commands with your own values filled in.
+Issue a Git token on your profile page and copy the commands for your shell. Use the clone URL shown on the repository page.
 `{server}` is the GitCafe address, such as `http://192.168.0.10:8080`.
 
-```
-git config --global user.name "{nickname}"
-git config --global user.email "{email}"
-git config --global --unset-all credential.{server}.helper
-git config --global --add credential.{server}.helper ""
-git config --global --add credential.{server}.helper '!f() { echo username={userId}; echo password={token}; }; f'
-git clone {server}/git/{repositoryId}.git
+```bash
+git config --global user.name '{nickname}'
+git config --global user.email '{email}'
+git config --global --unset-all 'credential.{server}.helper'
+git config --global --add 'credential.{server}.helper' ""
+git config --global --add 'credential.{server}.helper' '!f() { echo username={userId}; echo password={token}; }; f'
+git clone '{server}/git/{repositoryId}.git'
 ```
 
 * The `--unset-all` line removes a helper you set up before, for example after reissuing a token.
   The first time you run it, there is nothing to remove and it returns an error code. You can ignore that.
 * The empty helper stops other credential helpers, such as Git Credential Manager on Windows, from handling the GitCafe address.
 * The last helper line gives Git your user ID and token for the GitCafe address only.
-* The quoting above works in bash and PowerShell. The profile page will also show a version for `cmd`.
+* The example uses Bash. The profile page also provides PowerShell and `cmd` versions.
+  The PowerShell version selects how to pass the empty helper argument based on the shell's argument-passing mode.
 
 Another option: run `git config --global credential.helper store`,
 then enter your user ID and token when Git asks for them on the first clone.

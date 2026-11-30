@@ -9,7 +9,7 @@ import org.duckdns.hjow.gitcafe.db.RepoPermDao;
 import org.duckdns.hjow.gitcafe.db.User;
 
 /**
- * 저장소 권한 판정 공통 로직. 웹 화면(저장소 페이지, 설정)과 git 접근(단계 6)이 모두 이 판정을 쓴다.
+ * 저장소 권한 판정 공통 로직. 웹 화면(저장소 페이지, 설정)과 Git Smart HTTP 가 모두 이 판정을 쓴다.
  *
  * <p>판정 순서: 잠긴 사용자 → NONE, 소유자 → OWNER, 마스터 관리자 → MASTER,
  * 권한 행(GC_REPO_PERM)이 있으면 → READ 또는 PUSH, 그 밖에는 → NONE</p>

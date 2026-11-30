@@ -11,8 +11,8 @@ import org.duckdns.hjow.gitcafe.util.Validators;
  * <p>셸별 차이 (실제 셸에서 확인함)</p>
  * <ul>
  *   <li>bash: 값은 작은따옴표로 감싼다. 빈 값은 {@code ""} 로 넘긴다.</li>
- *   <li>PowerShell: 값은 작은따옴표로 감싼다. Windows PowerShell 5.1 은 빈 문자열 인자를 git 에 넘기지 않으므로,
- *       빈 값을 넘기는 줄만 중지 구문 {@code --%} 를 써서 명령줄을 그대로 넘긴다.</li>
+ *   <li>PowerShell: 값은 작은따옴표로 감싼다. 새 인자 전달 방식에서는 빈 문자열을 직접 넘기고,
+ *       Windows PowerShell 5.1 등 기존 방식에서는 중지 구문 {@code --%} 를 쓴다.</li>
  *   <li>cmd: 값은 큰따옴표로 감싼다.</li>
  * </ul>
  *
@@ -76,7 +76,7 @@ public final class GitSetupGuide {
     }
 
     /**
-     * 셸에서 그대로 실행할 수 있는 git 설정 명령을 만든다. 줄마다 명령 하나이다.
+     * 셸에서 그대로 실행할 수 있는 git 설정 명령을 만든다.
      *
      * @param shell    셸 종류
      * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:8080, 끝에 / 없음)
@@ -100,7 +100,12 @@ public final class GitSetupGuide {
         sb.append("git config --global user.email ").append(quote(shell, mail)).append('\n');
         sb.append("git config --global --unset-all ").append(quote(shell, key)).append('\n');
         if (shell == Shell.POWERSHELL) {
-            sb.append("git --% config --global --add ").append(key).append(" \"\"\n");
+            sb.append("if ((Get-Variable PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue)"
+                    + " -in 'Standard', 'Windows') {\n");
+            sb.append("    git config --global --add ").append(quote(shell, key)).append(" ''\n");
+            sb.append("} else {\n");
+            sb.append("    git --% config --global --add ").append(key).append(" \"\"\n");
+            sb.append("}\n");
         } else {
             sb.append("git config --global --add ").append(quote(shell, key)).append(" \"\"\n");
         }

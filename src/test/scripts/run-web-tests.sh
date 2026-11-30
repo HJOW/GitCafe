@@ -12,7 +12,7 @@
 # 사용법: bash src/test/scripts/run-web-tests.sh [java 실행 파일] [포트]
 #   java 실행 파일  생략하면 PATH 의 java. Java 8 로 검사하려면 JDK 8 의 java 경로를 준다.
 #   포트            생략하면 18082. 127.0.0.1 에만 연다.
-# 필요한 도구: bash (Windows 는 Git Bash), python 3, git (단계 5 의 저장소 내용 검사용)
+# 필요한 도구: bash (Windows 는 Git Bash), python 3, git. Windows 에서는 PowerShell 5.1 과 cmd 도 쓴다.
 #
 # 임시 파일은 모두 target/web-work 아래에만 만든다. 실제 홈 폴더의 .gitcafe 는 건드리지 않는다.
 # 종료 코드: 모두 통과하면 0, 하나라도 실패하면 1

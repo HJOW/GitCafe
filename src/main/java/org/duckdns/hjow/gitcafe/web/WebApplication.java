@@ -15,6 +15,8 @@ import org.duckdns.hjow.gitcafe.web.repo.RepoViewHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LoginHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LogoutHandler;
 import org.duckdns.hjow.gitcafe.web.auth.SetupHandler;
+import org.duckdns.hjow.gitcafe.web.git.GitAuthFilter;
+import org.duckdns.hjow.gitcafe.web.git.GitHttpHandler;
 import org.duckdns.hjow.gitcafe.web.view.PageRenderer;
 
 /**
@@ -104,6 +106,11 @@ public final class WebApplication {
         router.get("/repo/{id}/settings/delete", repoSettings::confirmDelete);
         router.post("/repo/{id}/settings/delete", repoSettings::delete);
 
+        GitHttpHandler git = new GitHttpHandler(context);
+        router.get("/git/{repo}/info/refs", git);
+        router.post("/git/{repo}/" + GitHttpHandler.UPLOAD, git);
+        router.post("/git/{repo}/" + GitHttpHandler.RECEIVE, git);
+
         // 아직 만들지 않은 화면은 "준비 중" 으로 연결해 둔다. (게시판: 단계 7, 관리: 단계 8)
         router.get("/board/{boardNo}", new ComingSoonHandler(layout, "게시판"));
         for (String[] item : Layout.ADMIN_MENU) {
@@ -116,6 +123,7 @@ public final class WebApplication {
      *
      * <ol>
      *   <li>{@link SetupFilter}: 초기설정 전이면 초기설정 화면으로 보낸다.</li>
+     *   <li>{@link GitAuthFilter}: Git 경로에서 Basic 인증에 쓰는 사용자 ID 와 토큰을 확인한다.</li>
      *   <li>{@link SessionFilter}: 세션 쿠키로 로그인 사용자를 찾는다.</li>
      *   <li>{@link LoginRequiredFilter}: 로그인이 필요한 주소에서 로그인하지 않았으면 로그인 화면으로 보낸다.</li>
      *   <li>{@link AdminFilter}: 관리 메뉴 주소(/admin/...)는 마스터 관리자만 쓰게 한다.</li>
@@ -126,6 +134,7 @@ public final class WebApplication {
      */
     private void registerFilters(List<HttpFilter> filters) {
         filters.add(new SetupFilter(context.getInitialSetup()));
+        filters.add(new GitAuthFilter(context));
         filters.add(new SessionFilter(context));
         filters.add(new LoginRequiredFilter());
         filters.add(new AdminFilter());

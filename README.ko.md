@@ -9,10 +9,9 @@ GitCafe 는 순수 Java 로 만든, 웹 대시보드를 갖춘 설치형 Git 서
 실행 jar 파일 하나로 동작하며, Java 런타임만 있으면 됩니다.
 시스템에 `git` 을 설치하거나, 서블릿 컨테이너나 별도의 DB 서버를 준비할 필요가 없습니다.
 
-> **현재 상태: 개발 초기 단계입니다.**
-> 기반 기능(설정, 내장 H2 DB, 로그, 자체 HTTP 서버)은 완성되었습니다.
-> 초기설정, 로그인, 저장소, HTTP 를 통한 Git 사용, 커뮤니티 게시판, 관리 화면은 아직 만들지 않았습니다.
-> 아래 기능 설명은 GitCafe 가 목표로 하는 기능입니다.
+> **현재 상태: Git 저장소를 원격으로 사용할 수 있습니다.**
+> 초기설정, 로그인, 정보수정, 저장소 탐색과 권한 관리, HTTP 를 통한 Git 사용을 지원합니다.
+> 커뮤니티 게시판과 관리 화면은 개발 예정입니다.
 > 계획과 진행 상황은 [PROGRESS.md](PROGRESS.md) 에 기록하고 있습니다.
 
 ## 기능
@@ -82,25 +81,26 @@ GitCafe 는 HTTP 로만 통신하며 아직 HTTPS 를 지원하지 않습니다.
 
 `~` 는 사용자 홈 폴더입니다. Windows 에서는 `%USERPROFILE%` 이며, 예를 들어 `C:\Users\사용자명\.gitcafe` 입니다.
 
-## GitCafe 에서 Git 사용하기 (예정)
+## GitCafe 에서 Git 사용하기
 
-이 기능이 완성되면, 정보수정 화면에 아래 명령이 내 계정 정보로 채워져 나타납니다.
+정보수정 화면에서 Git 토큰을 발급받고 사용하는 셸에 맞는 명령을 복사합니다. clone 주소는 저장소 화면에서 확인할 수 있습니다.
 `{서버}` 는 `http://192.168.0.10:8080` 처럼 GitCafe 에 접속하는 주소입니다.
 
-```
-git config --global user.name "{닉네임}"
-git config --global user.email "{이메일}"
-git config --global --unset-all credential.{서버}.helper
-git config --global --add credential.{서버}.helper ""
-git config --global --add credential.{서버}.helper '!f() { echo username={사용자ID}; echo password={토큰}; }; f'
-git clone {서버}/git/{저장소고유ID}.git
+```bash
+git config --global user.name '{닉네임}'
+git config --global user.email '{이메일}'
+git config --global --unset-all 'credential.{서버}.helper'
+git config --global --add 'credential.{서버}.helper' ""
+git config --global --add 'credential.{서버}.helper' '!f() { echo username={사용자ID}; echo password={토큰}; }; f'
+git clone '{서버}/git/{저장소고유ID}.git'
 ```
 
 * `--unset-all` 줄은 전에 등록한 helper 를 지웁니다. (토큰을 재발급한 뒤 다시 실행할 때 필요합니다)
   처음 실행할 때는 지울 항목이 없어 오류 코드가 나오지만 무시해도 됩니다.
 * 빈 helper 는 Windows 의 Git Credential Manager 같은 다른 helper 가 GitCafe 주소에 끼어들지 않게 합니다.
 * 마지막 helper 줄은 GitCafe 주소에 대해서만 사용자 ID 와 토큰을 Git 에 알려줍니다.
-* 위의 따옴표 형식은 bash 와 PowerShell 용입니다. 정보수정 화면에는 `cmd` 용 명령도 함께 나타납니다.
+* 위 명령은 Bash 용입니다. 정보수정 화면에는 PowerShell, `cmd` 용 명령도 나타납니다.
+  PowerShell 용 명령은 셸의 인자 전달 방식에 맞춰 빈 helper 인자를 전달합니다.
 
 다른 방법으로, `git config --global credential.helper store` 를 실행한 뒤
 처음 clone 할 때 Git 이 묻는 사용자 ID 와 토큰을 직접 입력해도 됩니다.

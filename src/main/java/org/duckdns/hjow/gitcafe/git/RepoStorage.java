@@ -8,6 +8,9 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Locale;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -43,6 +46,9 @@ public final class RepoStorage {
     /** GitCafe 데이터 디렉토리. */
     private final GitCafeHome home;
 
+    /** 고유ID 해시로 선택하는 잠금 목록. 들어온 요청 수와 무관하게 크기를 유지한다. */
+    private final ReadWriteLock[] accessLocks = new ReadWriteLock[64];
+
     /**
      * 저장소 디렉토리 관리자를 만든다.
      *
@@ -50,6 +56,21 @@ public final class RepoStorage {
      */
     public RepoStorage(GitCafeHome home) {
         this.home = home;
+        for (int i = 0; i < accessLocks.length; i++) {
+            accessLocks[i] = new ReentrantReadWriteLock(true);
+        }
+    }
+
+    /**
+     * Git 전송과 저장소 삭제를 조율하는 잠금을 반환한다. ID 대소문자가 달라도 같은 잠금을 쓴다.
+     * 읽기 전송은 읽기 잠금을, push 와 삭제는 쓰기 잠금을 쓰고 DB 조회 전에 획득한다.
+     *
+     * @param repoId 형식을 검증한 고유ID
+     * @return 저장소에 대응하는 잠금
+     */
+    public ReadWriteLock lockFor(String repoId) {
+        int hash = repoId.toLowerCase(Locale.ROOT).hashCode();
+        return accessLocks[Math.floorMod(hash, accessLocks.length)];
     }
 
     /**

@@ -198,7 +198,9 @@ public final class WebProbe {
                 + "git config --global --add 'credential.http://h:1.helper' '!f() { echo username=user_1; echo password=t0k; }; f'\n"
                 + "git clone 'http://h:1/git/repo_1.git'\n"), bash);
         String ps = GitSetupGuide.commands(GitSetupGuide.Shell.POWERSHELL, "http://h:1", "n", null, "user_1", null, null);
-        check("git 안내 명령 (PowerShell: 빈 값 줄만 --%, 자리 표시)", ps.contains("\ngit --% config --global --add credential.http://h:1.helper \"\"\n")
+        check("git 안내 명령 (PowerShell: 인자 전달 방식에 따라 빈 값 지정, 자리 표시)",
+                ps.contains(" -in 'Standard', 'Windows') {\n    git config --global --add 'credential.http://h:1.helper' ''\n")
+                && ps.contains("} else {\n    git --% config --global --add credential.http://h:1.helper \"\"\n")
                 && ps.contains("user.email '{이메일}'") && ps.contains("password={토큰};") && ps.contains("/git/{저장소고유ID}.git'"), ps);
         String cmd = GitSetupGuide.commands(GitSetupGuide.Shell.CMD, "http://h:1", "a'b", "e@x", "u", "t", "r");
         check("git 안내 명령 (cmd: 큰따옴표, 위험한 값은 자리 표시)", cmd.startsWith("git config --global user.name \"{닉네임}\"\n")

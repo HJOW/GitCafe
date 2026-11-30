@@ -11,7 +11,7 @@ WebProbe 가 띄운 실제 웹 화면에 브라우저처럼 요청을 보내 초
 직접 실행하기보다 run-web-tests.sh 로 실행한다.
 사용법: python web_test.py <포트> <GitCafe 데이터 디렉토리(.gitcafe)>
 """
-import base64, html, http.client, os, re, shutil, subprocess, sys, urllib.parse
+import base64, gzip, html, http.client, os, re, shutil, socket, subprocess, sys, urllib.parse
 
 PORT = int(sys.argv[1])
 GITCAFE_DIR = sys.argv[2]
@@ -330,6 +330,26 @@ def guide_blocks(body):
     return blocks
 
 
+def shell_command(shell, lines, directory):
+    """지정한 셸에 맞는 인코딩으로 스크립트를 써서 실행 인자를 반환한다."""
+    if shell == 'bash':
+        path = os.path.join(directory, 'cmds.sh')
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write('\n'.join(lines) + '\n')
+        args = [shutil.which('bash'), path.replace('\\', '/')]
+    elif shell in ('powershell', 'pwsh'):
+        path = os.path.join(directory, 'cmds.ps1')
+        with open(path, 'w', encoding='utf-8-sig', newline='\r\n') as f:
+            f.write('\n'.join(lines) + '\nexit $LASTEXITCODE\n')
+        args = [shutil.which(shell), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path]
+    else:
+        path = os.path.join(directory, 'cmds.cmd')
+        with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+            f.write('@echo off\nchcp 65001 > nul\n' + '\n'.join(lines) + '\n')
+        args = [shutil.which('cmd'), '/c', path]
+    return args
+
+
 def run_guide(shell, commands, server):
     """안내 명령(clone 줄 제외)을 실제 셸에서 두 번 실행하고, 임시 git 설정의 결과를 돌려준다.
 
@@ -341,21 +361,7 @@ def run_guide(shell, commands, server):
     cfg = os.path.join(d, 'gitconfig')
     lines = [line for line in commands.splitlines() if line and not line.startswith('git clone')]
     env = dict(os.environ, GIT_CONFIG_GLOBAL=cfg, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never')
-    if shell == 'bash':
-        path = os.path.join(d, 'cmds.sh')
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\n'.join(lines) + '\n')
-        args = [shutil.which('bash'), path.replace('\\', '/')]
-    elif shell == 'powershell':
-        path = os.path.join(d, 'cmds.ps1')
-        with open(path, 'w', encoding='utf-8-sig', newline='\r\n') as f:
-            f.write('\n'.join(lines) + '\n')
-        args = [shutil.which('powershell'), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path]
-    else:
-        path = os.path.join(d, 'cmds.cmd')
-        with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
-            f.write('@echo off\nchcp 65001 > nul\n' + '\n'.join(lines) + '\n')
-        args = [shutil.which('cmd'), '/c', path]
+    args = shell_command(shell, lines, d)
     outputs = []
     for _ in range(2):
         r = subprocess.run(args, env=env, capture_output=True, timeout=60)
@@ -548,7 +554,10 @@ def stage4():
                      "git config --global --add '%s' '%s'\n"
                      "git clone '%s/git/{저장소고유ID}.git'\n") % (key, key, key, helper, server)
     check('안내 명령 (bash) 내용: 사용자 값이 채워짐', blocks.get('bash') == expected_bash, blocks.get('bash'))
-    check('안내 명령 (PowerShell): 빈 값 줄은 --%', ('git --% config --global --add ' + key + ' ""\n') in blocks.get('powershell', ''), '')
+    powershell = blocks.get('powershell', '')
+    check('안내 명령 (PowerShell): 새 방식은 빈 문자열, 기존 방식은 --%',
+          ("git config --global --add '%s' ''\n" % key) in powershell
+          and ('git --% config --global --add ' + key + ' ""\n') in powershell)
     check('안내 명령 (cmd): 큰따옴표', ('git config --global --add "%s" "%s"\n' % (key, helper)) in blocks.get('cmd', ''), '')
     if os.name == 'nt':
         shells = ['bash', 'powershell', 'cmd']
@@ -570,14 +579,21 @@ README_MD = ('# 프로젝트 제목\n\n본문 <script>alert(1)</script>\n\n'
              ' [한글](src/한글%20파일.txt) [폴더](./docs/)\n\n![로고](img/logo.png)\n')
 
 
-def run_git(args, cwd=None):
-    """테스트 쪽에서 시스템 git 을 실행한다. 사용자/시스템 git 설정의 영향을 받지 않게 한다. (서버는 시스템 git 을 쓰지 않는다)"""
+def git_result(args, cwd=None, config=None, **extra_env):
+    """테스트 쪽에서 격리된 설정으로 시스템 git 을 실행하고 출력과 종료 코드를 받는다."""
     os.makedirs(SHELL_DIR, exist_ok=True)
     empty = os.path.join(SHELL_DIR, 'empty.gitconfig')
     open(empty, 'a').close()
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=empty, GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
-    r = subprocess.run([shutil.which('git'), '-c', 'core.autocrlf=false', '-c', 'user.name=Tester',
-                        '-c', 'user.email=tester@example.com'] + args, cwd=cwd, env=env, capture_output=True, timeout=120)
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=config or empty, GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
+    env.update(extra_env)
+    return subprocess.run([shutil.which('git'), '-c', 'core.autocrlf=false', '-c', 'user.name=Tester',
+                           '-c', 'user.email=tester@example.com'] + args,
+                          cwd=cwd, env=env, capture_output=True, timeout=120)
+
+
+def run_git(args, cwd=None, config=None):
+    """시스템 git 을 실행하고 실패하면 오류를 올린다."""
+    r = git_result(args, cwd, config)
     if r.returncode != 0:
         raise RuntimeError('git %s 실패: %s' % (args, r.stderr.decode('utf-8', 'replace')))
     return r.stdout.decode('utf-8', 'replace')
@@ -854,6 +870,215 @@ def stage5():
     check('JGit 이 ~/.gitcafe 밖에 파일을 만들지 않음 (~/.config, ~/.gitconfig 없음)', sorted(os.listdir(home)) == ['.gitcafe'], os.listdir(home))
 
 
+def git_http(path, credentials=None, method='GET', headers=None, body=None):
+    """웹 세션 없이 Git 요청을 보내고 응답 본문을 바이트로 받는다."""
+    headers = dict(headers or {})
+    if credentials:
+        value = base64.b64encode(('%s:%s' % credentials).encode('ascii')).decode('ascii')
+        headers['Authorization'] = 'Basic ' + value
+    conn = http.client.HTTPConnection('127.0.0.1', PORT, timeout=20)
+    try:
+        conn.request(method, path, body=body, headers=headers)
+        response = conn.getresponse()
+        return Resp(response.status, response.msg, response.read())
+    finally:
+        conn.close()
+
+
+def stage6():
+    print('== 단계 6. Git Smart HTTP')
+    server = 'http://127.0.0.1:%d' % PORT
+    path = '/git/proj_1.git'
+    remote = server + path
+    read = path + '/info/refs?service=git-upload-pack'
+    write = path + '/info/refs?service=git-receive-pack'
+    receive = path + '/git-receive-pack'
+    owner = logged_in_client('user_two', 'new-pass-1234')
+    guest = logged_in_client('user_three', 'user-three-pass')
+    master = logged_in_client(MASTER_ID, MASTER_PW)
+
+    owner_token = q1("SELECT TOKEN FROM GC_TOKEN JOIN GC_USER USING (USER_NO) WHERE USER_ID = 'user_two'")
+    owner_auth = ('USER_TWO', owner_token)
+    auth_failures = log_count('Git 인증 실패', 'AUTH')
+    web_failures = q1('SELECT COUNT(*) FROM GC_LOGIN_FAIL')
+    challenge = 'Basic realm="GitCafe"'
+    r = owner.get(read)
+    check('웹 세션이 있어도 Git Basic 인증 필요', r.status == 401 and r.header('WWW-Authenticate') == challenge
+          and r.header('Content-Type').startswith('text/plain'), r.status)
+    for label, credentials, headers in [
+        ('잘못된 Base64', None, {'Authorization': 'Basic !!'}),
+        ('잘못된 인증 방식', None, {'Authorization': 'Bearer ignored'}),
+        ('없는 ID', ('nobody', owner_token), {}),
+        ('웹 비밀번호', ('user_two', 'new-pass-1234'), {}),
+        ('틀린 토큰', ('user_two', '0' * 64), {}),
+        ('토큰 미발급', ('user_three', owner_token), {}),
+    ]:
+        r = git_http(read, credentials, headers=headers)
+        check('Git 인증 거부: ' + label, r.status == 401 and r.header('WWW-Authenticate') == challenge, r.status)
+    check('인증 없는 요청은 존재하지 않는 Git 경로에서도 401',
+          git_http('/git/missing/info/refs').status == 401)
+    check('인증한 뒤 없는 저장소는 404',
+          git_http(read.replace('/proj_1.git/', '/missing.git/'), owner_auth).status == 404)
+    check('지원하지 않는 서비스는 403',
+          git_http(read.replace('git-upload-pack', 'unknown'), owner_auth).status == 403)
+    check('잘못된 RPC 미디어 타입은 415',
+          git_http(receive, owner_auth, method='POST', body=b'0000').status == 415)
+    for service, route in [('git-upload-pack', read), ('git-receive-pack', write)]:
+        r = git_http(route.replace('/proj_1.git/', '/PROJ_1.git/'), owner_auth)
+        prefix = ('# service=' + service + '\n').encode('ascii')
+        framed = ('%04x' % (len(prefix) + 4)).encode('ascii') + prefix + b'0000'
+        check(service + ' 광고: MIME, pkt-line, flush, 캐시 금지', r.status == 200
+              and r.header('Content-Type') == 'application/x-' + service + '-advertisement'
+              and r.body.startswith(framed) and r.body.endswith(b'0000') and 'no-store' in r.header('Cache-Control'))
+    r = git_http(read, owner_auth, headers={'Git-Protocol': 'version=1'})
+    check('Git 프로토콜 v1 광고', r.status == 200 and b'000e' + b'version 1\n' in r.body)
+
+    blocks = guide_blocks(owner.get('/me').body)
+    shells = ['bash', 'powershell', 'cmd'] if os.name == 'nt' else ['bash']
+    if os.name == 'nt' and shutil.which('pwsh'):
+        shells.append('pwsh')
+    for index, shell in enumerate(shells):
+        directory = os.path.abspath(os.path.join(SHELL_DIR, 'smart-' + shell))
+        os.makedirs(directory)
+        config = os.path.join(directory, 'gitconfig')
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=config, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never')
+        guide_shell = 'powershell' if shell == 'pwsh' else shell
+        setup_and_clone = blocks[guide_shell].replace('{저장소고유ID}', 'proj_1').splitlines()
+        args = shell_command(shell, setup_and_clone[:-1], directory)
+        result = subprocess.run(args, cwd=directory, env=env, capture_output=True, timeout=60)
+        key = 'credential.%s.helper' % server
+        helper = '!f() { echo username=user_two; echo password=%s; }; f' % owner_token
+        configured = result.returncode == 0 and run_git(
+            ['config', '--file', config, '--get-all', key]).splitlines() == ['', helper]
+        check(shell + ' 안내 명령으로 빈 helper 와 GitCafe helper 등록', configured)
+        if not configured:
+            raise RuntimeError(shell + ' helper 설정 실패')
+        args = shell_command(shell, setup_and_clone[-1:], directory)
+        result = subprocess.run(args, cwd=directory, env=env, capture_output=True, timeout=60)
+        clone = os.path.join(directory, 'proj_1')
+        cloned = result.returncode == 0 and os.path.isdir(os.path.join(clone, '.git'))
+        check(shell + ' 안내 명령으로 실제 clone', cloned,
+              result.stderr.decode('utf-8', 'replace') if not cloned else '')
+        if not cloned:
+            raise RuntimeError(shell + ' clone 실패')
+        note = os.path.join(clone, 'note.txt')
+        if index:
+            check(shell + ' clone 은 topic 브랜치와 이전 push 내용을 체크아웃',
+                  run_git(['symbolic-ref', '--short', 'HEAD'], cwd=clone).strip() == 'topic'
+                  and os.path.isfile(note))
+        else:
+            check('빈 저장소 clone 에 원격 참조와 체크아웃된 파일이 없음',
+                  not run_git(['for-each-ref'], cwd=clone).strip() and sorted(os.listdir(clone)) == ['.git'])
+        with open(note, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(shell + '\n')
+        commands = ['git -C proj_1 switch --orphan topic'] if not index else []
+        # 첫 클론의 추적 파일은 비어 있으므로 switch --orphan 은 새로 쓴 note.txt 를 유지한다.
+        commands.extend(['git -C proj_1 add note.txt', 'git -C proj_1 commit -m ' + shell,
+                         'git -C proj_1 push -u origin topic'])
+        args = shell_command(shell, commands, directory)
+        result = subprocess.run(args, cwd=directory, env=env, capture_output=True, timeout=60)
+        pushed = result.returncode == 0 and run_git(['log', '-1', '--format=%s'], cwd=clone).strip() == shell
+        check(shell + ' 안내 명령으로 등록한 helper 로 실제 push', pushed,
+              result.stderr.decode('utf-8', 'replace') if result.returncode else '')
+        if not index:
+            first_clone, first_config = clone, config
+    remote_head = run_git(['ls-remote', '--symref', remote, 'HEAD'], config=first_config)
+    check('첫 push 가 main 이 아니면 서버 HEAD 가 첫 브랜치를 가리킴',
+          'ref: refs/heads/topic\tHEAD' in remote_head)
+    commit = remote_head.splitlines()[-1].split()[0]
+    want = ('want ' + commit + '\n').encode('ascii')
+    body = gzip.compress(('%04x' % (len(want) + 4)).encode('ascii') + want + b'00000009done\n')
+    r = git_http(path + '/git-upload-pack', owner_auth, method='POST', body=body,
+                 headers={'Content-Type': 'application/x-git-upload-pack-request', 'Content-Encoding': 'gzip'})
+    check('gzip 요청으로 upload-pack: chunked 응답에 pack 전송', r.status == 200
+          and r.header('Content-Type') == 'application/x-git-upload-pack-result'
+          and r.header('Transfer-Encoding') == 'chunked' and b'PACK' in r.body, r.status)
+
+    guest.post('/me/token', {})
+    guest_token = q1("SELECT TOKEN FROM GC_TOKEN JOIN GC_USER USING (USER_NO) WHERE USER_ID = 'user_three'")
+    guest_auth = ('user_three', guest_token)
+    check('토큰이 있어도 권한이 없으면 읽기/쓰기 광고 403',
+          git_http(read, guest_auth).status == 403 and git_http(write, guest_auth).status == 403)
+    owner.post('/repo/proj_1/settings/users/add', {'userId': 'user_three', 'permType': 'READ'})
+    guest_config = os.path.join(SHELL_DIR, 'bash', 'gitconfig')
+    run_guide('bash', guide_blocks(guest.get('/me').body)['bash'], server)
+    guest_clone = os.path.join(SHELL_DIR, 'smart-read')
+    run_git(['-c', 'protocol.version=1', 'clone', remote, guest_clone], config=guest_config)
+    check('읽기 전용 사용자가 Git v1 로 실제 clone',
+          run_git(['rev-parse', 'HEAD'], cwd=guest_clone).strip() == commit)
+    check('읽기 전용 사용자: push 광고와 직접 RPC 모두 403',
+          git_http(write, guest_auth).status == 403 and git_http(receive, guest_auth, method='POST',
+                   headers={'Content-Type': 'application/x-git-receive-pack-request'}, body=b'0000').status == 403)
+    denied = git_result(['push', 'origin', 'HEAD:refs/heads/contributor'], guest_clone, guest_config)
+    check('읽기 전용 사용자의 실제 git push 는 403', denied.returncode != 0 and b'403' in denied.stderr)
+    guest_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'user_three'")
+    owner.post('/repo/proj_1/settings/users/update', {'userNo': guest_no, 'permType': 'PUSH'})
+    run_git(['push', 'origin', 'HEAD:refs/heads/contributor'], cwd=guest_clone, config=guest_config)
+    check('푸시 허용 사용자가 실제 push 하고 기존 HEAD 유지',
+          ('%s\trefs/heads/contributor' % commit) in run_git(['ls-remote', 'origin'], cwd=guest_clone, config=guest_config)
+          and 'ref: refs/heads/topic\tHEAD' in run_git(['ls-remote', '--symref', 'origin', 'HEAD'],
+                                                       cwd=guest_clone, config=guest_config))
+    master.post('/me/token', {})
+    master_auth = (MASTER_ID, q1("SELECT TOKEN FROM GC_TOKEN JOIN GC_USER USING (USER_NO) WHERE IS_MASTER = TRUE"))
+    check('소유자가 아닌 마스터도 읽기/쓰기 광고 허용',
+          git_http(read, master_auth).status == 200 and git_http(write, master_auth).status == 200)
+
+    run_git(['pull', '--ff-only'], cwd=first_clone, config=first_config)
+    bulk = os.urandom(3 * 1024 * 1024)
+    bulk_file = 'bulk.dat'
+    with open(os.path.join(first_clone, bulk_file), 'wb') as f:
+        f.write(bulk)
+    run_git(['add', bulk_file], cwd=first_clone)
+    run_git(['commit', '-m', 'chunked push'], cwd=first_clone)
+    pushed = git_result(['-c', 'http.version=HTTP/1.1', '-c', 'http.postBuffer=65536', 'push'],
+                        first_clone, first_config, GIT_TRACE_CURL='1', GIT_TRACE_CURL_NO_DATA='1', GIT_TRACE_REDACT='1')
+    check('3 MiB 실제 git push 는 Transfer-Encoding: chunked 사용',
+          pushed.returncode == 0 and b'=> Send header: Transfer-Encoding: chunked' in pushed.stderr,
+          pushed.stderr.decode('utf-8', 'replace') if pushed.returncode else '')
+    run_git(['fetch', 'origin'], cwd=guest_clone, config=guest_config)
+    check('실제 git fetch 로 새 커밋을 가져옴',
+          run_git(['rev-parse', 'origin/topic'], cwd=guest_clone).strip()
+          == run_git(['rev-parse', 'HEAD'], cwd=first_clone).strip())
+    run_git(['pull', '--ff-only'], cwd=guest_clone, config=guest_config)
+    with open(os.path.join(guest_clone, bulk_file), 'rb') as f:
+        check('실제 git pull 로 받은 대용량 파일은 원본과 일치', f.read() == bulk)
+
+    update("UPDATE GC_USER SET IS_LOCKED = TRUE WHERE USER_ID = 'user_three'")
+    check('잠긴 사용자의 유효 토큰은 401', git_http(read, guest_auth).status == 401)
+    update("UPDATE GC_USER SET IS_LOCKED = FALSE WHERE USER_ID = 'user_three'")
+    update("DELETE FROM GC_TOKEN WHERE USER_NO = " + guest_no)
+    check('무효화된 토큰은 401', git_http(read, guest_auth).status == 401)
+    check('Git 인증 실패는 AUTH 로그와 별도로 웹 로그인 실패 횟수를 늘리지 않음',
+          log_count('Git 인증 실패', 'AUTH') >= auth_failures + 8
+          and q1('SELECT COUNT(*) FROM GC_LOGIN_FAIL') == web_failures)
+    check('Git 접근 로그에 완료 및 거부와 push 결과 기록',
+          log_count('Git 요청 완료: git-receive-pack (proj_1)', 'GIT') > 0
+          and log_count('Git 요청 완료: git-upload-pack (proj_1)', 'GIT') > 0
+          and log_count('Git 요청 거부: git-receive-pack (proj_1)', 'GIT') > 0
+          and log_count('Git push 결과 (proj_1): 1/1개 참조 반영', 'GIT') > 0)
+    for token in (owner_token, guest_token, master_auth[1]):
+        check('Git 토큰이 로그에 기록되지 않음',
+              q1("SELECT COUNT(*) FROM GC_LOG WHERE MESSAGE LIKE '%%%s%%' OR DETAIL LIKE '%%%s%%'" % (token, token)) == '0')
+
+    authorization = base64.b64encode(('%s:%s' % owner_auth).encode('ascii')).decode('ascii')
+    headers = ('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Basic %s\r\n'
+               'Content-Type: application/x-git-receive-pack-request\r\nContent-Length: 4\r\n'
+               'Expect: 100-continue\r\nConnection: close\r\n\r\n') % (receive, PORT, authorization)
+    with socket.create_connection(('127.0.0.1', PORT), timeout=15) as conn, conn.makefile('rb') as stream:
+        conn.sendall(headers.encode('ascii'))
+        interim = stream.readline()
+        check('Git RPC 는 본문을 읽기 전에 100 Continue 응답',
+              interim.startswith(b'HTTP/1.1 100 ') and stream.readline() == b'\r\n')
+        busy = owner.post('/repo/proj_1/settings/delete', {})
+        check('진행 중인 Git push 가 있는 동안 저장소 삭제 거부',
+              busy.status == 200 and '사용 중이라' in busy.body)
+        conn.sendall(b'0000')
+        check('본문 수신 후 Git RPC 정상 응답', stream.read().startswith(b'HTTP/1.1 200 '))
+    r = owner.post('/repo/proj_1/settings/delete', {})
+    check('Git 전송 후 저장소 삭제 성공 및 Git 주소 404',
+          r.status == 303 and git_http(read, owner_auth).status == 404)
+
+
 # =============================================================================================
 def final_checks():
     print('== 마무리 검사')
@@ -864,6 +1089,7 @@ try:
     stage3()
     stage4()
     stage5()
+    stage6()
     final_checks()
 except Exception as e:
     import traceback

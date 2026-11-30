@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.concurrent.locks.Lock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -106,6 +107,28 @@ public final class RepoService {
      * @throws SQLException  DB 행을 지우지 못한 경우 (디렉토리는 원래 자리로 되돌린다)
      */
     public void delete(final RepoInfo repo) throws RepoException, SQLException {
+        Lock lock = storage.lockFor(repo.getRepoId()).writeLock();
+        if (!lock.tryLock()) {
+            throw new RepoException("저장소 파일을 사용 중이라 지금은 삭제할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+        }
+        try {
+            RepoInfo current = database.execute(conn -> RepoDao.findByRepoId(conn, repo.getRepoId()));
+            if (current != null && current.getRepoNo() == repo.getRepoNo()) {
+                deleteLocked(current);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * 쓰기 잠금 안에서 확인한 저장소의 DB 행과 파일을 지운다.
+     *
+     * @param repo 삭제할 저장소의 최신 DB 정보
+     * @throws RepoException 저장소 디렉토리를 옮기지 못한 경우
+     * @throws SQLException DB 행을 지우지 못한 경우
+     */
+    private void deleteLocked(RepoInfo repo) throws RepoException, SQLException {
         File trashed;
         try {
             trashed = storage.moveToTrash(repo.getRepoId());
