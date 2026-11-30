@@ -8,6 +8,7 @@ import org.duckdns.hjow.gitcafe.http.HttpFilter;
 import org.duckdns.hjow.gitcafe.http.HttpHandler;
 import org.duckdns.hjow.gitcafe.http.Router;
 import org.duckdns.hjow.gitcafe.http.StaticResourceHandler;
+import org.duckdns.hjow.gitcafe.web.account.ProfileHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LoginHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LogoutHandler;
 import org.duckdns.hjow.gitcafe.web.auth.SetupHandler;
@@ -75,7 +76,19 @@ public final class WebApplication {
         router.post(LoginRequiredFilter.LOGIN_PATH, login::submit);
         router.post("/logout", new LogoutHandler(context));
 
-        router.get("/", new HomeHandler(layout));
+        router.get("/", new HomeHandler(context, layout));
+
+        ProfileHandler profile = new ProfileHandler(context, layout);
+        router.get("/me", profile::show);
+        router.post("/me/profile", profile::updateProfile);
+        router.post("/me/password", profile::changePassword);
+        router.post("/me/token", profile::issueToken);
+
+        // 아직 만들지 않은 화면은 "준비 중" 으로 연결해 둔다. (게시판: 단계 7, 관리: 단계 8)
+        router.get("/board/{boardNo}", new ComingSoonHandler(layout, "게시판"));
+        for (String[] item : Layout.ADMIN_MENU) {
+            router.get(item[0], new ComingSoonHandler(layout, item[1]));
+        }
     }
 
     /**
@@ -85,6 +98,7 @@ public final class WebApplication {
      *   <li>{@link SetupFilter}: 초기설정 전이면 초기설정 화면으로 보낸다.</li>
      *   <li>{@link SessionFilter}: 세션 쿠키로 로그인 사용자를 찾는다.</li>
      *   <li>{@link LoginRequiredFilter}: 로그인이 필요한 주소에서 로그인하지 않았으면 로그인 화면으로 보낸다.</li>
+     *   <li>{@link AdminFilter}: 관리 메뉴 주소(/admin/...)는 마스터 관리자만 쓰게 한다.</li>
      *   <li>{@link CsrfFilter}: POST 요청의 CSRF 토큰을 검증한다.</li>
      * </ol>
      *
@@ -94,6 +108,7 @@ public final class WebApplication {
         filters.add(new SetupFilter(context.getInitialSetup()));
         filters.add(new SessionFilter(context));
         filters.add(new LoginRequiredFilter());
+        filters.add(new AdminFilter());
         filters.add(new CsrfFilter());
     }
 

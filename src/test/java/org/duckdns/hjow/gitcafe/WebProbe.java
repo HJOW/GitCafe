@@ -30,8 +30,11 @@ import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpResponse;
 import org.duckdns.hjow.gitcafe.http.HttpServer;
 import org.duckdns.hjow.gitcafe.log.LogSetup;
+import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Validators;
 import org.duckdns.hjow.gitcafe.web.WebApplication;
+import org.duckdns.hjow.gitcafe.web.account.GitSetupGuide;
+import org.duckdns.hjow.gitcafe.web.view.Markdown;
 
 /**
  * 실제 웹 화면(WebApplication)을 띄워 검증하는 통합 테스트 프로그램. 단계 3 이후의 기능(초기설정, 로그인, 화면)을 다룬다.
@@ -171,6 +174,31 @@ public final class WebProbe {
         check("뒤쪽 5회 묶음으로도 차단",
                 LoginGuard.computeBlockedUntil(times(0, 10 * 60_000, 10 * 60_000 + 1, 10 * 60_000 + 2, 10 * 60_000 + 3, 10 * 60_000 + 4), 5, w)
                         == 10 * 60_000 + 4 + w, null);
+
+        // --- 단계 4: git 설정 안내 명령, 닉네임/이메일 기호 제한, Markdown, 날짜 ---
+        String bash = GitSetupGuide.commands(GitSetupGuide.Shell.BASH, "http://h:1", "김 철수", "a@b.c", "user_1", "t0k", "repo_1");
+        check("git 안내 명령 (bash)", bash.equals("git config --global user.name '김 철수'\n"
+                + "git config --global user.email 'a@b.c'\n"
+                + "git config --global --unset-all 'credential.http://h:1.helper'\n"
+                + "git config --global --add 'credential.http://h:1.helper' \"\"\n"
+                + "git config --global --add 'credential.http://h:1.helper' '!f() { echo username=user_1; echo password=t0k; }; f'\n"
+                + "git clone 'http://h:1/git/repo_1.git'\n"), bash);
+        String ps = GitSetupGuide.commands(GitSetupGuide.Shell.POWERSHELL, "http://h:1", "n", null, "user_1", null, null);
+        check("git 안내 명령 (PowerShell: 빈 값 줄만 --%, 자리 표시)", ps.contains("\ngit --% config --global --add credential.http://h:1.helper \"\"\n")
+                && ps.contains("user.email '{이메일}'") && ps.contains("password={토큰};") && ps.contains("/git/{저장소고유ID}.git'"), ps);
+        String cmd = GitSetupGuide.commands(GitSetupGuide.Shell.CMD, "http://h:1", "a'b", "e@x", "u", "t", "r");
+        check("git 안내 명령 (cmd: 큰따옴표, 위험한 값은 자리 표시)", cmd.startsWith("git config --global user.name \"{닉네임}\"\n")
+                && cmd.contains("--add \"credential.http://h:1.helper\" \"!f() { echo username=u; echo password=t; }; f\"\n"), cmd);
+        check("닉네임/이메일에 따옴표, 역슬래시, % 불가", Validators.checkNickname("a'b", false) != null
+                && Validators.checkNickname("a\"b", false) != null && Validators.checkNickname("a\\b", false) != null
+                && Validators.checkNickname("50%", false) != null && Validators.checkNickname("a!b&c$", false) == null
+                && Validators.checkEmail("a%b@c") != null && Validators.checkEmail("o'k@c") != null, null);
+        String md = Markdown.renderPost("<script>alert(1)</script>\n**굵게**\n[링크](javascript:alert(1)) <b onclick=x>b</b>");
+        check("Markdown: HTML 원문 이스케이프, 위험한 주소 제거, 줄바꿈 유지", md.contains("&lt;script&gt;") && !md.contains("<script")
+                && md.contains("<strong>굵게</strong>") && !md.contains("javascript:") && md.contains("<br>")
+                && !md.contains("<b onclick"), md);
+        check("날짜 표시 형식", Dates.format(new java.util.Date(0)).matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}")
+                && Dates.format(null).isEmpty(), Dates.format(new java.util.Date(0)));
 
         // --- DB 가 필요한 검사: 별도 디렉토리의 DB 를 쓴다 ---
         GitCafeHome unitHome = new GitCafeHome(new File(unitDir, ".gitcafe"));

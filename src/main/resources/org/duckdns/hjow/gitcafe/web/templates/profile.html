@@ -1,0 +1,55 @@
+<h1>정보수정</h1>
+{{{alert}}}
+<section class="gc-card" id="profile">
+  <h2>내 정보</h2>
+  <form method="post" action="/me/profile" class="gc-form">
+    <input type="hidden" name="_csrf" value="{{csrf}}">
+    <div class="gc-field">
+      <span class="gc-label">ID</span>
+      <span class="gc-readonly">{{userId}}</span>
+    </div>
+    {{{nicknameField}}}
+    <label class="gc-field">
+      <span class="gc-label">이메일</span>
+      <input type="text" name="email" value="{{email}}" maxlength="40" autocomplete="email"{{{emailRequired}}}>
+      <span class="gc-help">{{emailHelp}}</span>
+    </label>
+    <div class="gc-actions">
+      <button type="submit" class="gc-button">정보 저장</button>
+    </div>
+  </form>
+</section>
+
+<section class="gc-card" id="password">
+  <h2>비밀번호 변경</h2>
+  <form method="post" action="/me/password" class="gc-form">
+    <input type="hidden" name="_csrf" value="{{csrf}}">
+    <label class="gc-field">
+      <span class="gc-label">현재 비밀번호</span>
+      <input type="password" name="currentPassword" required maxlength="128" autocomplete="current-password">
+    </label>
+    <label class="gc-field">
+      <span class="gc-label">새 비밀번호</span>
+      <input type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+      <span class="gc-help">8자 이상 128자 이하. 바꾸면 다른 곳에서 로그인한 세션은 로그아웃됩니다.</span>
+    </label>
+    <label class="gc-field">
+      <span class="gc-label">새 비밀번호 확인</span>
+      <input type="password" name="newPasswordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
+    </label>
+    <div class="gc-actions">
+      <button type="submit" class="gc-button">비밀번호 변경</button>
+    </div>
+  </form>
+</section>
+
+<section class="gc-card" id="token">
+  <h2>Git 토큰</h2>
+  <p class="gc-muted">git clone, pull, push 를 할 때 비밀번호 대신 쓰는 값입니다. 웹 로그인 비밀번호로는 git 을 쓸 수 없습니다.</p>
+  {{{tokenSection}}}
+</section>
+
+<section class="gc-card" id="git-setup">
+  <h2>Git 설정 방법</h2>
+  {{{guideSection}}}
+</section>

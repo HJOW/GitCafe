@@ -1,11 +1,17 @@
 package org.duckdns.hjow.gitcafe.web;
 
 import java.sql.SQLException;
+import java.util.List;
 
 import org.duckdns.hjow.gitcafe.GitCafeContext;
 import org.duckdns.hjow.gitcafe.auth.Session;
+import org.duckdns.hjow.gitcafe.db.Board;
+import org.duckdns.hjow.gitcafe.db.BoardDao;
+import org.duckdns.hjow.gitcafe.db.RepoDao;
+import org.duckdns.hjow.gitcafe.db.RepoInfo;
 import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
+import org.duckdns.hjow.gitcafe.http.UrlCodec;
 import org.duckdns.hjow.gitcafe.web.view.Html;
 import org.duckdns.hjow.gitcafe.web.view.PageRenderer;
 
@@ -17,6 +23,15 @@ import org.duckdns.hjow.gitcafe.web.view.PageRenderer;
  * 본문 HTML 은 이미 이스케이프가 끝난 완성된 HTML 이어야 한다.</p>
  */
 public final class Layout {
+
+    /** 관리 메뉴의 2레벨 항목. {주소, 이름} 의 목록이다. 마스터 관리자에게만 보인다. */
+    static final String[][] ADMIN_MENU = {
+        {"/admin/users", "사용자 관리"},
+        {"/admin/repos", "저장소 관리"},
+        {"/admin/boards", "게시판 관리"},
+        {"/admin/settings", "기본 설정"},
+        {"/admin/logs", "로그 조회"},
+    };
 
     /** 메뉴를 만들 때 DB 를 조회하는 데 쓰는 실행 환경. */
     private final GitCafeContext context;
@@ -58,8 +73,46 @@ public final class Layout {
      * @return 네비게이션 바 HTML
      * @throws SQLException 메뉴를 만들기 위한 조회에 실패한 경우
      */
-    private String navigation(HttpRequest request, User user) throws SQLException {
-        StringBuilder sb = new StringBuilder(512);
+    private String navigation(HttpRequest request, final User user) throws SQLException {
+        List<RepoInfo> repos = context.getDatabase().execute(conn -> user.isMaster()
+                ? RepoDao.listAll(conn) : RepoDao.listAccessible(conn, user.getUserNo()));
+        List<Board> boards = context.getDatabase().execute(BoardDao::listAll);
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append("<nav class=\"gc-nav\" aria-label=\"주 메뉴\">");
+
+        sb.append("<details class=\"gc-menu\"><summary>저장소</summary><ul class=\"gc-submenu\">");
+        if (repos.isEmpty()) {
+            sb.append("<li class=\"gc-submenu-empty\">저장소가 없습니다.</li>");
+        }
+        for (RepoInfo repo : repos) {
+            sb.append("<li><a href=\"/repo/").append(UrlCodec.encode(repo.getRepoId())).append("\">")
+                    .append(Html.escape(repo.getDisplayName())).append("</a></li>");
+        }
+        sb.append("</ul></details>");
+
+        sb.append("<a class=\"gc-nav-link\" href=\"/repo/new\">저장소 생성</a>");
+
+        sb.append("<details class=\"gc-menu\"><summary>커뮤니티</summary><ul class=\"gc-submenu\">");
+        if (boards.isEmpty()) {
+            sb.append("<li class=\"gc-submenu-empty\">게시판이 없습니다.</li>");
+        }
+        for (Board board : boards) {
+            sb.append("<li><a href=\"/board/").append(board.getBoardNo()).append("\">")
+                    .append(Html.escape(board.getName())).append("</a></li>");
+        }
+        sb.append("</ul></details>");
+
+        sb.append("<a class=\"gc-nav-link\" href=\"/me\">정보수정</a>");
+
+        if (user.isMaster()) {
+            sb.append("<details class=\"gc-menu\"><summary>관리</summary><ul class=\"gc-submenu\">");
+            for (String[] item : ADMIN_MENU) {
+                sb.append("<li><a href=\"").append(item[0]).append("\">").append(item[1]).append("</a></li>");
+            }
+            sb.append("</ul></details>");
+        }
+        sb.append("</nav>");
+
         sb.append("<div class=\"gc-userbox\"><span class=\"gc-nickname\">").append(Html.escape(user.getNickname()))
                 .append("</span><form method=\"post\" action=\"/logout\" class=\"gc-inline-form\">")
                 .append(csrfInput(request))

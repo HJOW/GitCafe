@@ -99,6 +99,14 @@ git clone {서버}/git/{고유ID}.git
 * 작은따옴표 형식은 bash 와 PowerShell 에서 쓴다. cmd 용으로는 큰따옴표 버전도 함께 보여준다.
   (실제 셸별 동작은 단계 6 에서 bash, PowerShell, cmd 로 확인한다)
 * 대안으로 `git config --global credential.helper store` 를 쓰고 처음 clone 할 때 ID 와 토큰을 직접 입력하는 방법도 함께 안내한다.
+* **단계 4 에서 셸별로 실제 실행해 확인한 결과** (2026-11-30, git 2.47.1, Windows PowerShell 5.1)
+  * bash, cmd 는 위 명령 그대로 동작한다.
+  * **Windows PowerShell 5.1 은 빈 문자열 인자(`""`)를 git 에 넘기지 않아** 4번째 줄이 "wrong number of arguments" (종료 코드 129) 로 실패한다.
+    그래서 PowerShell 용 명령은 4번째 줄만 중지 구문을 써서 `git --% config --global --add credential.{서버}.helper ""` 로 보여준다.
+    (`--%` 뒤는 명령줄을 그대로 넘기므로 PowerShell 7 에서도 같은 결과가 된다. PowerShell 7 은 이 PC 에 없어 확인하지 못했다)
+  * 정보수정 화면은 bash / PowerShell / cmd 세 벌을 보여준다. 값과 설정 키는 셸에 맞는 따옴표(bash, PowerShell 은 작은따옴표, cmd 는 큰따옴표)로 감싼다.
+  * 시스템 설정에 `credential.helper=manager` 가 있는 상태에서 세 셸 모두 명령을 두 번 실행한 뒤 `git credential fill` 이 GitCafe 의 ID 와 토큰을 돌려주는 것을 확인했다.
+    (실제 clone / push 확인은 단계 6 에서 한다)
 
 -------------------------------------------------------------
 
@@ -279,6 +287,27 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   동작은 `static/js/gitcafe.js` 에서 연결한다. (예: 폼에 `data-confirm="문구"` 를 붙이면 제출 전에 확인 창을 띄운다)
 * POST 처리 후 다음 화면에 한 번 보여줄 안내 문구는 `Web.flash(request, 오류여부, 문구)` 로 세션에 넣는다. `Layout.page` 가 본문 위에 보여준다.
 
+## 2.8 단계 4 를 구현하면서 정한 사항
+코드에 이미 반영되어 있다.
+
+### 네비게이션 / 화면
+* 2레벨 펼침 메뉴는 `<details class="gc-menu">` 로 만든다. 스크립트 없이도 클릭으로 펼쳐지고, `gitcafe.js` 가 메뉴를 하나만 열리게 하고 바깥 클릭이나 Esc 로 닫는다.
+* **저장소 메뉴**: 일반 사용자는 소유 + 권한 받은 저장소, **마스터 관리자는 모든 저장소**를 보여준다. (마스터는 모든 저장소에 권한이 있으므로)
+  정렬은 소유자 닉네임, 이름, 고유ID 순서이다.
+* 관리 메뉴 주소(`/admin`, `/admin/...`)는 `AdminFilter` 가 마스터 관리자가 아니면 403 으로 막는다. 관리 화면을 만들 때 핸들러에서 따로 확인하지 않아도 된다.
+* 아직 만들지 않은 화면(게시판 `/board/{번호}`, 관리 5개 화면)은 `ComingSoonHandler` 로 "준비 중" 화면에 연결해 두었다. **단계 7, 8 에서 실제 핸들러로 바꾼다.** (`WebApplication.registerRoutes`)
+* 로그인 직후 화면의 공지사항: 시스템 게시판의 **작성 일시가 가장 늦은 글**의 제목, 본문(Markdown), 작성자, 작성 일시를 보여준다. 글이 없으면 빈 공간이다.
+* Markdown 은 `Markdown` 클래스(commonmark)로 바꾼다. HTML 원문은 이스케이프하고, `javascript:` 같은 위험한 주소는 지운다.
+  게시글(`renderPost`)은 줄바꿈 한 번도 줄을 바꾸고(`<br>`), README(`render`)는 표준 규칙대로 공백으로 취급한다.
+
+### 정보수정
+* 마스터 관리자의 닉네임은 MASTER 로 고정이며 바꿀 수 없다. 마스터는 이메일을 비워 둘 수 있다. 닉네임과 이메일의 앞뒤 공백은 지운다.
+* **닉네임과 이메일에는 `'` `"` `\` `%` 를 쓸 수 없다.** (2.4 절에 추가되는 규칙) git 설정 안내 명령에 값을 그대로 넣어도 모든 셸에서 안전하게 하기 위해서이다.
+* 비밀번호를 바꿀 때 현재 비밀번호를 확인한다. 틀리면 **로그인 오입력과 같이 기록**하므로 차단 기준에 들어간다. (훔친 세션으로 비밀번호를 알아내는 것을 막음)
+  바꾼 뒤에는 지금 세션을 뺀 그 사용자의 다른 세션을 모두 끊는다.
+* 토큰 발급/재발급은 `POST /me/token` 하나로 한다. 재발급 버튼은 확인 창을 띄운다. ADMIN 로그에 "토큰 발급"/"토큰 재발급" 을 남기며 토큰 값은 기록하지 않는다.
+* 정보수정, 비밀번호 변경, 토큰 발급은 본인의 일이지만 감사 기록을 위해 ADMIN 유형 로그로 남긴다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
@@ -300,14 +329,15 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 |---|---|---|
 | `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` (설정, DB, 로그, 세션, 로그인 등 공유 객체) | 구현됨 |
 | `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
-| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`)와 행 객체(`User`, `Board`) | 단계별 추가 |
+| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `TokenDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`) | 단계별 추가 |
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
 | `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
 | `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
-| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀), `Web`(요청 도우미), 필터 4개, `HomeHandler` | 단계별 추가 |
+| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), 필터 5개(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
 | `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
-| `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프) | 구현됨 |
-| `.util` | `IoUtil`, `Validators`(입력 규칙) | 구현됨 |
+| `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
+| `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
+| `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시) | 구현됨 |
 | `.git` | JGit 연동 (저장소 생성/삭제, Smart HTTP 처리, 트리/파일 조회) | 단계 5, 6 |
 
 DB 작업은 DAO 의 static 메소드에 연결을 넘겨 호출한다: `User u = database.execute(conn -> UserDao.findByUserId(conn, id));`
@@ -406,14 +436,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] AUTH 로그 기록
 
 ## 단계 4. 대시보드 공통 / 정보수정
-- [ ] 공통 레이아웃 (상단 네비게이션 바: 닉네임, 로그아웃, 1레벨 메뉴, 2레벨 펼침)
-- [ ] 저장소 2레벨 메뉴 (`소유자닉네임/저장소이름`)
-- [ ] 커뮤니티 2레벨 메뉴 (게시판 목록)
-- [ ] 관리 메뉴 (마스터에게만 표시, 서버에서도 접근 차단)
-- [ ] 로그인 직후 화면 (공지사항 최상위 게시글, 없으면 빈 공간)
-- [ ] 정보수정 (닉네임, 이메일, 비밀번호 변경 및 검증)
-- [ ] 토큰 발급/재발급/조회 (평문 저장, 1.2 절)
-- [ ] git 설정 안내 표시 (1.5 절의 명령, 사용자 값 채움, bash/PowerShell 용과 cmd 용)
+- [x] 공통 레이아웃 (상단 네비게이션 바: 닉네임, 로그아웃, 1레벨 메뉴, 2레벨 펼침)
+- [x] 저장소 2레벨 메뉴 (`소유자닉네임/저장소이름`)
+- [x] 커뮤니티 2레벨 메뉴 (게시판 목록)
+- [x] 관리 메뉴 (마스터에게만 표시, 서버에서도 접근 차단)
+- [x] 로그인 직후 화면 (공지사항 최상위 게시글, 없으면 빈 공간)
+- [x] 정보수정 (닉네임, 이메일, 비밀번호 변경 및 검증)
+- [x] 토큰 발급/재발급/조회 (평문 저장, 1.2 절)
+- [x] git 설정 안내 표시 (1.5 절의 명령, 사용자 값 채움, bash/PowerShell 용과 cmd 용)
 
 ## 단계 5. 저장소 (웹)
 - [ ] 입력 검증 (고유ID, 이름, 설명 규칙)
@@ -433,6 +463,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [ ] GIT 로그, git 인증 실패 AUTH 로그 기록
 - [ ] 실제 git 클라이언트 테스트: clone, push, pull, 빈 저장소 첫 push, 권한 없는 push 거부, 대용량 push (chunked)
 - [ ] credential.helper 안내 명령을 bash, PowerShell, cmd 에서 실제로 실행해 확인
+  * 단계 4 에서 설정 등록과 `git credential fill` 결과까지는 세 셸 모두 확인했다. (1.5 절) 실제 clone / push 로 마무리한다.
 
 ## 단계 7. 커뮤니티 (게시판)
 - [ ] 게시판 목록 (페이징)
@@ -465,12 +496,16 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 3 완료)
-* **단계 3 (인증 / 세션 / 초기설정) 까지 끝났다.** 단계마다 커밋한다. (단계 3 커밋: "단계 3 완료 ...")
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 4 완료)
+* **단계 4 (대시보드 공통 / 정보수정) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
   * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
-  * 로그인하면 `/` 에 **임시 홈 화면**("○○ 님, 환영합니다")과 상단 바(닉네임, 로그아웃 버튼)가 나온다.
-    메뉴(저장소, 저장소 생성, 커뮤니티, 정보수정, 관리)와 공지사항 표시는 단계 4 에서 `Layout.navigation` 과 `HomeHandler` 에 넣는다.
-  * 정해진 사항은 2.7 절, 패키지 구성은 4.1 절에 있다.
+  * 로그인하면 상단 바(메뉴 5개, 닉네임, 로그아웃)와 공지사항(시스템 게시판의 최근 글, 없으면 빈 공간)이 나온다.
+  * 정보수정(`/me`)에서 닉네임, 이메일, 비밀번호를 바꾸고 git 토큰을 발급/재발급하며, 셸별 git 설정 명령을 복사할 수 있다.
+  * **"준비 중" 화면**: 게시판(`/board/{번호}`)과 관리 5개 화면은 아직 `ComingSoonHandler` 이다. (단계 7, 8)
+  * **저장소 메뉴의 링크(`/repo/{고유ID}`)와 "저장소 생성"(`/repo/new`)은 아직 404 이다.** 단계 5 에서 만든다.
+  * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 패키지 구성은 4.1 절에 있다.
+  * **사용자 확인이 필요할 수 있는 변경**: 1.5 절(확정)의 PowerShell 명령은 PowerShell 5.1 에서 4번째 줄이 실패해서 `--%` 를 쓰도록 바꿨다. (1.5 절 끝에 기록)
+    또 닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없게 했다. (2.8 절)
 * 소스 구조는 Maven 표준(1.1 절)이다. 리소스의 클래스패스 경로: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
   (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`). Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
 * **통합 테스트가 두 벌 있다.** 기반/HTTP 서버용(`run-integration-tests.sh`)과 웹 화면용(`run-web-tests.sh`). (6.2 절)
@@ -486,6 +521,17 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
+
+### 단계 4 검증 결과
+웹 화면 테스트를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행해 모두 통과했다. (단위 45개, 웹 128개 항목, 단계 3 포함)
+기존 통합 테스트 통과, javadoc 경고 0건, `com.sun` 사용 없음.
+* 단위 검사 추가 (6개): 셸별 안내 명령의 정확한 내용, 자리 표시, 위험한 값 대체, 닉네임/이메일 기호 제한, Markdown 안전 처리, 날짜 형식
+* 웹 화면 검사 추가 (61개): 메뉴 구성(마스터/일반), 관리 주소 403(GET, POST, 없는 하위 주소), 저장소 메뉴(마스터는 전체, 일반은 소유+권한, 이스케이프),
+  공지사항(최근 글, Markdown, 위험한 내용 무력화, 다른 게시판 제외, 삭제된 작성자), 정보수정(마스터 닉네임 고정, 이메일 비우기,
+  거부 사례 10가지, 이스케이프, CSRF, 성공 후 상단 바 반영), 비밀번호 변경(현재 비밀번호 오입력 기록, 다른 세션 종료, 새/옛 비밀번호 로그인),
+  토큰(발급, 재발급, 확인 창, 로그에 토큰 값 없음), 안내 명령 내용
+* **안내 명령을 Git Bash, Windows PowerShell 5.1, cmd 에서 실제로 두 번씩 실행**(임시 `GIT_CONFIG_GLOBAL`)해
+  user.name(한글), user.email, helper 2개(다시 실행해도 쌓이지 않음), `git credential fill` 결과(ID, 토큰)를 확인했다.
 
 ### 단계 3 검증 결과
 웹 화면 테스트(`run-web-tests.sh`)를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행했다. 두 런타임 모두 전부 통과했다.
@@ -571,13 +617,11 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 4 (대시보드 공통 / 정보수정)
-   * `Layout.navigation` 에 1레벨 메뉴(저장소, 저장소 생성, 커뮤니티, 정보수정, 관리)와 2레벨 펼침을 넣는다.
-     CSP 때문에 인라인 스크립트를 쓸 수 없으므로 펼침은 `<details>` 와 `gitcafe.js` 로 만든다.
-   * `HomeHandler` 를 공지사항(시스템 게시판)의 최근 게시글을 보여주는 화면으로 바꾼다. (`BoardDao.findSystemBoard`)
-   * 정보수정 화면(`/me`), 토큰(`GC_TOKEN`), git 설정 안내 명령 (1.5 절)
-2. 단계 5 (저장소 웹), JGit 이 `~/.gitcafe` 밖의 파일(`~/.gitconfig`, `~/.config/jgit`)을 읽거나 쓰고
-   시스템 설정 경로를 찾으려 외부 `git` 을 실행하지 않도록 GitCafe 전용 `SystemReader` 를 넣어야 한다. (확인함: JGit 5.13 기본 동작)
+1. 단계 5 (저장소 웹)
+   * JGit 이 `~/.gitcafe` 밖의 파일(`~/.gitconfig`, `~/.config/jgit`)을 읽거나 쓰고
+     시스템 설정 경로를 찾으려 외부 `git` 을 실행하지 않도록 GitCafe 전용 `SystemReader` 를 넣어야 한다. (확인함: JGit 5.13 기본 동작)
+   * 저장소 메뉴는 이미 `RepoDao.listAccessible` / `listAll` 로 만들어진다. 생성, 조회, 삭제, 권한 DAO 를 추가한다.
+   * README 렌더링은 `Markdown.render(text, attributeProviderFactory)` 를 쓴다.
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

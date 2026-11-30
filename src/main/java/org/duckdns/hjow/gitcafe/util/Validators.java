@@ -38,6 +38,12 @@ public final class Validators {
     /** 이메일 최대 길이. (GC_USER.EMAIL 컬럼 길이) */
     public static final int EMAIL_MAX = 40;
 
+    /**
+     * 닉네임과 이메일에 쓸 수 없는 기호. 정보수정 화면의 git 설정 명령(user.name, user.email)에 값을 그대로 넣어도
+     * bash, PowerShell(작은따옴표), cmd(큰따옴표) 어디서나 안전하도록 따옴표, 역슬래시, % 를 막는다.
+     */
+    public static final String SHELL_UNSAFE = "'\"\\%";
+
     /** 저장소 이름 최소 길이. */
     public static final int REPO_NAME_MIN = 2;
 
@@ -119,6 +125,9 @@ public final class Validators {
         if (nickname.indexOf('/') >= 0 || hasControlChar(nickname, false)) {
             return "닉네임에는 / 기호와 제어 문자를 쓸 수 없습니다.";
         }
+        if (hasShellUnsafe(nickname)) {
+            return "닉네임에는 따옴표(' \"), 역슬래시(\\), % 기호를 쓸 수 없습니다.";
+        }
         if (!master && nickname.toUpperCase(Locale.ROOT).equals(MASTER_NICKNAME)) {
             return "MASTER 는 마스터 관리자 전용 닉네임이라 쓸 수 없습니다.";
         }
@@ -146,6 +155,9 @@ public final class Validators {
         }
         if (hasControlChar(email, false)) {
             return "이메일에 쓸 수 없는 문자가 있습니다.";
+        }
+        if (hasShellUnsafe(email)) {
+            return "이메일에는 따옴표(' \"), 역슬래시(\\), % 기호를 쓸 수 없습니다.";
         }
         return null;
     }
@@ -208,6 +220,21 @@ public final class Validators {
             return "설명에 쓸 수 없는 문자가 있습니다.";
         }
         return null;
+    }
+
+    /**
+     * 문자열에 셸 명령에 넣기 위험한 기호({@link #SHELL_UNSAFE})가 있는지 확인한다.
+     *
+     * @param value 확인할 문자열
+     * @return 위험한 기호가 있으면 true
+     */
+    private static boolean hasShellUnsafe(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (SHELL_UNSAFE.indexOf(value.charAt(i)) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
