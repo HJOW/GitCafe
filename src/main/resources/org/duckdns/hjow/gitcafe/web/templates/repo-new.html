@@ -1,26 +1,26 @@
 <section class="gc-card gc-medium">
-  <h1>저장소 생성</h1>
+  <h1>{{#repo.new.title}}</h1>
   {{{alert}}}
   <form method="post" action="/repo/new" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <label class="gc-field">
-      <span class="gc-label">고유ID</span>
+      <span class="gc-label">{{#repo.new.repoId}}</span>
       <input type="text" name="repoId" value="{{repoId}}" required minlength="4" maxlength="40" pattern="[A-Za-z0-9_]+" autofocus>
-      <span class="gc-help">영문, 숫자, 언더바(_)만 써서 4~40자. clone 주소에 쓰이며 나중에 바꿀 수 없습니다. 다른 저장소와 겹칠 수 없습니다. (대소문자 구분 없음)</span>
+      <span class="gc-help">{{#repo.new.repoIdHelp}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">이름</span>
+      <span class="gc-label">{{#repo.new.name}}</span>
       <input type="text" name="name" value="{{name}}" required minlength="2" maxlength="255">
-      <span class="gc-help">2~255자. &amp; ! @ % 기호는 쓸 수 없습니다. 다른 저장소와 이름이 같아도 됩니다.</span>
+      <span class="gc-help">{{#repo.new.nameHelp}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">설명</span>
+      <span class="gc-label">{{#repo.new.description}}</span>
       <textarea name="description" maxlength="3999">{{description}}</textarea>
-      <span class="gc-help">0~3999자</span>
+      <span class="gc-help">{{#repo.new.descriptionHelp}}</span>
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">저장소 생성</button>
+      <button type="submit" class="gc-button">{{#repo.new.submit}}</button>
     </div>
   </form>
-  <p class="gc-muted gc-small">다른 사용자에게 접근 권한을 주려면 만든 뒤 저장소 설정 화면을 쓰세요.</p>
+  <p class="gc-muted gc-small">{{#repo.new.accessNote}}</p>
 </section>

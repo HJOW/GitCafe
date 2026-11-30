@@ -1,11 +1,11 @@
 <div class="gc-repo-head">
-  <h1 class="gc-repo-title">{{name}} <span class="gc-muted">설정</span></h1>
-  <a class="gc-button gc-button-small gc-button-secondary" href="{{repoUrl}}">저장소로 돌아가기</a>
+  <h1 class="gc-repo-title">{{name}} <span class="gc-muted">{{#repo.settings.title}}</span></h1>
+  <a class="gc-button gc-button-small gc-button-secondary" href="{{repoUrl}}">{{#repo.settings.back}}</a>
 </div>
 <div class="gc-settings">
-  <nav class="gc-side-menu" aria-label="저장소 설정 메뉴">
-    <a href="{{usersUrl}}" class="{{usersActive}}">사용자 관리</a>
-    <a href="{{deleteUrl}}" class="{{deleteActive}}">저장소 삭제</a>
+  <nav class="gc-side-menu" aria-label="{{#repo.settings.menu}}">
+    <a href="{{usersUrl}}" class="{{usersActive}}">{{#repo.settings.users}}</a>
+    <a href="{{deleteUrl}}" class="{{deleteActive}}">{{#repo.settings.delete}}</a>
   </nav>
   <div class="gc-settings-body">
     {{{alert}}}

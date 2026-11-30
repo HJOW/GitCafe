@@ -60,10 +60,10 @@ public final class LoginHandler {
         String notice;
         switch (Web.query(request, "m")) {
             case "setup":
-                notice = "초기설정이 완료되었습니다. 만든 마스터 관리자 계정으로 로그인해 주세요.";
+                notice = Web.t(request, "auth.login.setupDone");
                 break;
             case "logout":
-                notice = "로그아웃했습니다.";
+                notice = Web.t(request, "auth.login.loggedOut");
                 break;
             default:
                 notice = null;
@@ -96,17 +96,17 @@ public final class LoginHandler {
                 response.redirect(Web.isSafeLocalPath(next) ? next : "/");
                 return;
             case MISSING_INPUT:
-                error = "ID 와 비밀번호를 모두 입력해 주세요.";
+                error = Web.t(request, "auth.login.missingInput");
                 break;
             case BLOCKED:
-                error = "비밀번호를 여러 번 잘못 입력해 로그인이 잠시 차단되었습니다. 약 "
-                        + result.getBlockedMinutes() + "분 후에 다시 시도해 주세요.";
+                int minutes = result.getBlockedMinutes();
+                error = Web.t(request, minutes == 1 ? "auth.login.blockedOneMinute" : "auth.login.blocked", minutes);
                 break;
             case LOCKED:
-                error = "잠긴 계정입니다. 관리자에게 문의해 주세요.";
+                error = Web.t(request, "auth.login.locked");
                 break;
             default:
-                error = "ID 또는 비밀번호가 올바르지 않습니다.";
+                error = Web.t(request, "auth.login.failed");
                 break;
         }
         render(request, response, Layout.alert(true, error), userId, next);
@@ -128,7 +128,7 @@ public final class LoginHandler {
                 "csrf", Web.csrfToken(request),
                 "alert", alertHtml,
                 "userId", userId,
-                "next", Web.isSafeLocalPath(next) ? next : ""));
-        response.sendHtml(layout.page(request, "로그인", content));
+                "next", Web.isSafeLocalPath(next) ? next : ""), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "auth.login.title"), content));
     }
 }

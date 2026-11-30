@@ -96,6 +96,9 @@ def phase_fresh():
     check('초기설정 화면', status == 200 and 'GitCafe 초기설정' in body and 'name="userId"' in body, status)
     status, _, _ = c.request('GET', '/git/jar_repo.git/info/refs?service=git-upload-pack')
     check('초기설정 전 git 주소는 503', status == 503, status)
+    status, _, body = Client().request('GET', '/setup', headers={'Accept-Language': 'en-US,en;q=0.9'})
+    left = sorted(set(re.findall('[가-힣]+', body)) - {'한국어'})
+    check('초기설정 화면 (영어)', status == 200 and '<html lang="en"' in body and not left, left)
 
 
 def phase_setup():

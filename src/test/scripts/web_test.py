@@ -1805,6 +1805,132 @@ def stage_i18n():
     check('찾지 못한 문구 키 없음', probe('/__probe/missing-keys') == '', probe('/__probe/missing-keys'))
 
 
+def push_ascii(repo_dir):
+    """영어 화면 검사용: 한글이 없는 파일들을 커밋해 bare 저장소 디렉토리로 직접 push 한다."""
+    work = os.path.join(SHELL_DIR, 'work_en')
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    files = {'README.md': b'# Hello\n\nEnglish readme\n', 'docs/guide.txt': b'guide\n',
+             'bin.dat': bytes([0, 1, 2, 255]) * 50, 'big.txt': b'a' * (1024 * 1024 + 10), 'empty.txt': b''}
+    for path, data in files.items():
+        full = os.path.join(work, *path.split('/'))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, 'wb') as f:
+            f.write(data)
+    run_git(['init', '-q', '-b', 'main'], cwd=work)
+    run_git(['add', '-A'], cwd=work)
+    run_git(['commit', '-q', '-m', 'first commit'], cwd=work)
+    run_git(['push', '-q', repo_dir, 'main'], cwd=work)
+
+
+def log_words():
+    """로그 조회 화면에는 DB 로그(한국어로 기록함)가 그대로 나오므로 그 낱말도 뺀다."""
+    words = set()
+    for line in q("SELECT MESSAGE FROM GC_LOG").split('\n') + q("SELECT DETAIL FROM GC_LOG WHERE DETAIL IS NOT NULL").split('\n'):
+        words.update(HANGUL.findall(line))
+    return words
+
+
+def stage_i18n_sweep():
+    print('== 다국어: 모든 화면을 영어로 확인')
+    m = english_client(MASTER_ID, MASTER_PW)
+    r = m.post('/repo/new', {'repoId': 'i18n_repo', 'name': 'i18n repo', 'description': 'english desc'})
+    check('영어: 저장소 생성 후 안내', r.status == 303)
+    push_ascii(os.path.join(GITCAFE_DIR, 'repos', 'i18n_repo.git'))
+    m.get('/repo/i18n_repo/settings/users')
+    m.post('/repo/i18n_repo/settings/users/add', {'userId': 'board_a', 'permType': 'READ'})
+    master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
+    a_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'board_a'")
+    notice_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = TRUE")
+    log_no = q1("SELECT MAX(LOG_NO) FROM GC_LOG")
+    allowed = data_words()
+    with_logs = allowed | log_words()
+    pages = ['/', '/me', '/repo/new', '/repo/i18n_repo', '/repo/i18n_repo/tree/docs', '/repo/i18n_repo/blob/docs/guide.txt',
+             '/repo/i18n_repo/blob/bin.dat', '/repo/i18n_repo/blob/big.txt', '/repo/i18n_repo/blob/empty.txt',
+             '/repo/i18n_repo/settings/users', '/repo/i18n_repo/settings/delete', '/board/%s' % notice_no,
+             '/admin/users', '/admin/users/%s' % master_no, '/admin/users/%s' % a_no, '/admin/repos', '/admin/repos/i18n_repo',
+             '/admin/boards', '/admin/settings', '/admin/logs', '/admin/logs/%s' % log_no, '/admin/logs?from=bad&to=2026-99-99']
+    for p in pages:
+        r = m.get(p)
+        left = hangul_left(r.body, with_logs if p.startswith('/admin/logs') else allowed)
+        check('영어 화면: ' + p, r.status == 200 and '<html lang="en"' in r.body and not left, (r.status, left))
+    for p in ['/repo/no_such_repo', '/repo/i18n_repo/blob/none.txt', '/admin/users/999999', '/board/1/999999']:
+        r = m.get(p)
+        check('영어 오류 화면: ' + p, r.status == 404 and not hangul_left(r.body, allowed), hangul_left(r.body, allowed))
+
+    a = english_client('board_a', 'board-a-pass')
+    for p in ['/', '/me', '/repo/i18n_repo', '/repo/i18n_repo/settings/users']:
+        r = a.get(p)
+        expect = 403 if p.endswith('/settings/users') else 200
+        check('영어 화면 (일반 사용자): ' + p, r.status == expect and not hangul_left(r.body, allowed),
+              (r.status, hangul_left(r.body, allowed)))
+
+    posts = [(m, '/me/profile', {'email': 'bad'}), (a, '/me/password', {'currentPassword': 'wrong-pass-1', 'newPassword': 'x',
+              'newPasswordConfirm': 'x'}), (m, '/repo/new', {'repoId': 'ab', 'name': 'n', 'description': ''}),
+             (m, '/repo/i18n_repo/settings/users/add', {'userId': 'nobody_here', 'permType': 'READ'}),
+             (m, '/admin/users/new', {'userId': 'ab', 'nickname': 'n', 'email': 'e', 'password': 'p', 'passwordConfirm': 'p'}),
+             (m, '/admin/users/%s/profile' % a_no, {'nickname': '', 'email': ''}),
+             (m, '/admin/users/%s/password' % a_no, {'newPassword': 'short', 'newPasswordConfirm': 'short'}),
+             (m, '/admin/repos/i18n_repo/owner', {'ownerId': 'nobody_here'}),
+             (m, '/admin/boards/new', {'name': '', 'sortOrder': 'x'}),
+             (m, '/admin/settings', {'login.fail.max.count': '0'}),
+             (m, '/admin/settings/server', {'port': '0', 'bind': '0.0.0.0'})]
+    for client, path, form in posts:
+        client.get('/me')
+        r = client.post(path, form)
+        left = hangul_left(r.body, allowed)
+        check('영어 입력 오류 화면: POST ' + path, r.status == 200 and 'gc-alert-error' in r.body and not left, (r.status, left))
+    update("DELETE FROM GC_LOGIN_FAIL")
+
+    for path, form, after in [('/admin/boards/new', {'name': 'tmp board', 'sortOrder': '50'}, '/admin/boards'),
+                              ('/admin/users/%s/lock' % a_no, {}, '/admin/users/%s' % a_no),
+                              ('/admin/users/%s/unlock' % a_no, {}, '/admin/users/%s' % a_no),
+                              ('/repo/i18n_repo/settings/users/update', {'userNo': a_no, 'permType': 'PUSH'},
+                               '/repo/i18n_repo/settings/users')]:
+        m.get(after)
+        r = m.post(path, form)
+        page = m.get(after)
+        left = hangul_left(page.body, allowed)
+        check('영어 안내 문구 (flash): POST ' + path, r.status == 303 and 'gc-alert-success' in page.body and not left, left)
+    update("DELETE FROM GC_BOARD WHERE NAME = 'tmp board'")
+
+    anon = Client()
+    anon.headers['Accept-Language'] = 'en'
+    anon.get('/login')
+    r = anon.post('/login', {'userId': 'board_a', 'password': 'wrong-password'})
+    check('영어 로그인 실패 안내', r.status == 200 and 'gc-alert-error' in r.body and not hangul_left(r.body, allowed),
+          hangul_left(r.body, allowed))
+    update("DELETE FROM GC_LOGIN_FAIL")
+
+    a = english_client('board_a', 'board-a-pass')
+    a.get('/me')
+    a.post('/me/token', {})
+    token = q1("SELECT TOKEN FROM GC_TOKEN WHERE USER_NO = %s" % a_no)
+    refs = '/git/%s.git/info/refs?service=git-upload-pack'
+    for name, credentials, repo, status in [('저장소 없음', ('board_a', token), 'no_such_repo', 404),
+                                            ('푸시 권한 없음', ('board_a', token), 'i18n_repo', 403),
+                                            ('인증 실패', ('board_a', 'x' * 64), 'i18n_repo', 401)]:
+        path = refs % repo if status != 403 else '/git/i18n_repo.git/info/refs?service=git-receive-pack'
+        if status == 403:
+            update("UPDATE GC_REPO_PERM SET PERM_TYPE = 'READ' WHERE USER_NO = %s" % a_no)
+        en = git_http(path, credentials, headers={'Accept-Language': 'en-US,en;q=0.9'})
+        ko = git_http(path, credentials, headers={'Accept-Language': 'ko-KR,ko;q=0.9'})
+        plain = git_http(path, credentials)
+        en_text, ko_text = en.body.decode('utf-8'), ko.body.decode('utf-8')
+        check('git 응답 언어 (%s): 영어/한국어/헤더 없음' % name, en.status == ko.status == plain.status == status
+              and not HANGUL.search(en_text) and HANGUL.search(ko_text) and plain.body == ko.body, (en_text, ko_text))
+    remote = 'http://board_a:%s@127.0.0.1:%d/git/no_such_repo.git' % (token, PORT)
+    r_en = git_result(['ls-remote', remote], LANGUAGE='en', LC_ALL='en_US.UTF-8', LANG='en_US.UTF-8')
+    r_ko = git_result(['ls-remote', remote], LANGUAGE='ko', LC_ALL='ko_KR.UTF-8', LANG='ko_KR.UTF-8')
+    err_en = r_en.stderr.decode('utf-8', 'replace')
+    err_ko = r_ko.stderr.decode('utf-8', 'replace')
+    check('실제 git 클라이언트: 영어 환경에서 remote: 안내가 영어', r_en.returncode != 0 and 'remote: ' in err_en
+          and not HANGUL.search(err_en.split('remote: ', 1)[1].split('\n')[0]), err_en)
+    check('실제 git 클라이언트: 한국어 환경에서 remote: 안내가 한국어', r_ko.returncode != 0 and 'remote: ' in err_ko
+          and HANGUL.search(err_ko.split('remote: ', 1)[1].split('\n')[0]) is not None, err_ko)
+    check('찾지 못한 문구 키 없음 (전체 화면)', probe('/__probe/missing-keys') == '', probe('/__probe/missing-keys'))
+
+
 # =============================================================================================
 def final_checks():
     print('== 마무리 검사')
@@ -1823,6 +1949,7 @@ try:
     stage8_settings()
     stage8_logs()
     stage_i18n()
+    stage_i18n_sweep()
     final_checks()
 except Exception as e:
     import traceback

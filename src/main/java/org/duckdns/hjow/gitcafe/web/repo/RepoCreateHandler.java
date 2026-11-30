@@ -86,7 +86,7 @@ public final class RepoCreateHandler {
         }
         context.getDbLogger().info(LogType.ADMIN, user.getUserId(), request.getRemoteAddress(),
                 "저장소 생성: " + repo.getRepoId());
-        Web.flash(request, false, "저장소를 만들었습니다.");
+        Web.flash(request, false, Web.t(request, "repo.flash.created"));
         response.redirect(RepoPages.repoUrl(repo));
     }
 
@@ -108,7 +108,7 @@ public final class RepoCreateHandler {
                 "csrf", Web.csrfToken(request),
                 "repoId", repoId,
                 "name", name,
-                "description", description));
-        response.sendHtml(layout.page(request, "저장소 생성", content));
+                "description", description), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "repo.new.title"), content));
     }
 }

@@ -37,8 +37,11 @@ public final class AdminSettingsHandler {
     /** 기본 설정 화면 주소. */
     static final String PATH = "/admin/settings";
 
-    /** 화면 제목. */
-    private static final String TITLE = "기본 설정";
+    /** 화면 제목의 문구 키. */
+    private static final String TITLE = "admin.settings.title";
+
+    /** 바뀐 값이 없을 때의 안내 문구 키. */
+    private static final String NO_CHANGE = "admin.settings.flash.noChange";
 
     /** 포트 입력칸 이름. */
     private static final String PORT_FIELD = "port";
@@ -93,8 +96,8 @@ public final class AdminSettingsHandler {
             inputs.put(key, input);
             Integer value = Validators.parseInt(input);
             if (value == null || !key.isValid(value.intValue())) {
-                errors.add(key.getLabel() + " 은(는) " + key.getMinValue() + " 이상 " + key.getMaxValue()
-                        + " 이하의 숫자로 입력해 주세요.");
+                errors.add(Web.t(request, "admin.settings.error.range", Web.label(request, key), key.getMinValue(),
+                        key.getMaxValue()));
             } else {
                 values.put(key, value);
             }
@@ -116,7 +119,7 @@ public final class AdminSettingsHandler {
             AdminPages.log(context, request, "기본 설정 변경: " + key.getLabel() + "(" + key.getKey() + ") "
                     + before + " → " + after + key.getUnit());
         }
-        Web.flash(request, false, changed == 0 ? "바뀐 값이 없습니다." : "설정 " + changed + "개를 저장했습니다. 바로 적용됩니다.");
+        Web.flash(request, false, changed == 0 ? Web.t(request, NO_CHANGE) : Web.t(request, "admin.settings.flash.saved", changed));
         response.redirect(PATH);
     }
 
@@ -137,13 +140,13 @@ public final class AdminSettingsHandler {
         String error = null;
         Integer port = Validators.parseInt(portInput);
         if (port == null || port.intValue() < 1 || port.intValue() > 65535) {
-            error = "포트는 1 이상 65535 이하의 숫자로 입력해 주세요.";
+            error = Web.t(request, "admin.settings.error.port");
         } else {
             try {
                 saved.setBindAddress(bindInput);
                 saved.setPort(port.intValue());
             } catch (IllegalArgumentException e) {
-                error = "바인딩 주소는 영문, 숫자, 점(.), 콜론(:), 하이픈(-)만 써서 입력해 주세요. (예: 0.0.0.0, 127.0.0.1)";
+                error = Web.t(request, "admin.settings.error.bind");
             }
         }
         if (error != null) {
@@ -151,14 +154,14 @@ public final class AdminSettingsHandler {
             return;
         }
         if (beforePort == saved.getPort() && beforeBind.equals(saved.getBindAddress())) {
-            Web.flash(request, false, "바뀐 값이 없습니다.");
+            Web.flash(request, false, Web.t(request, NO_CHANGE));
             response.redirect(PATH + "#server");
             return;
         }
         saved.save();
         AdminPages.log(context, request, "서버 기동 설정 변경: 포트 " + beforePort + " → " + saved.getPort() + ", 바인딩 주소 "
                 + beforeBind + " → " + saved.getBindAddress() + " (재시작 후 적용)");
-        Web.flash(request, false, "서버 기동 설정을 저장했습니다. GitCafe 를 다시 시작해야 적용됩니다.");
+        Web.flash(request, false, Web.t(request, "admin.settings.flash.serverSaved"));
         response.redirect(PATH + "#server");
     }
 
@@ -179,70 +182,79 @@ public final class AdminSettingsHandler {
         DbSettings settings = context.getDbSettings();
         String csrf = Layout.csrfInput(request);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<section class=\"gc-card gc-medium\" id=\"runtime\"><h2>실행 중 설정</h2>")
-                .append("<p class=\"gc-muted\">저장하면 재시작하지 않아도 바로 적용됩니다.</p>")
+        sb.append("<section class=\"gc-card gc-medium\" id=\"runtime\"><h2>").append(AdminPages.t(request, "admin.settings.runtime.title"))
+                .append("</h2><p class=\"gc-muted\">").append(AdminPages.t(request, "admin.settings.runtime.help")).append("</p>")
                 .append(Layout.alert(true, runtimeError))
                 .append("<form method=\"post\" action=\"").append(PATH).append("\" class=\"gc-form\">").append(csrf);
         for (SettingKey key : SettingKey.values()) {
             String value = inputs == null ? String.valueOf(settings.getInt(key)) : inputs.get(key);
             String id = "gc-setting-" + key.name().toLowerCase(Locale.ROOT);
+            String unit = Web.t(request, "label.SettingKeyUnit." + key.name());
+            String helpKey = helpOf(key);
+            String help = helpKey == null ? "" : Web.t(request, helpKey) + " ";
             sb.append("<div class=\"gc-field\"><label class=\"gc-label\" for=\"").append(id).append("\">")
-                    .append(Html.escape(key.getLabel())).append("</label><div class=\"gc-setting-row\">")
+                    .append(Html.escape(Web.label(request, key))).append("</label><div class=\"gc-setting-row\">")
                     .append("<input type=\"number\" id=\"").append(id).append("\" name=\"").append(key.getKey())
                     .append("\" value=\"").append(Html.escape(value)).append("\" min=\"").append(key.getMinValue())
-                    .append("\" max=\"").append(key.getMaxValue()).append("\" required><span>").append(Html.escape(key.getUnit()))
-                    .append("</span></div><span class=\"gc-help\">").append(Html.escape(helpOf(key)))
-                    .append(" (").append(key.getMinValue()).append("~").append(key.getMaxValue()).append(key.getUnit())
-                    .append(", 기본값 ").append(key.getDefaultValue()).append(key.getUnit()).append(")</span></div>");
+                    .append("\" max=\"").append(key.getMaxValue()).append("\" required><span>").append(Html.escape(unit))
+                    .append("</span></div><span class=\"gc-help\">")
+                    .append(Html.escape(help + Web.t(request, "admin.settings.rangeHelp", key.getMinValue(), key.getMaxValue(), unit,
+                            key.getDefaultValue())))
+                    .append("</span></div>");
         }
-        sb.append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">저장</button></div></form></section>");
+        sb.append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
+                .append(AdminPages.t(request, "admin.settings.save")).append("</button></div></form></section>");
 
         ServerConfig running = context.getServerConfig();
         ServerConfig saved = ServerConfig.load(context.getHome());
         boolean pending = running.getPort() != saved.getPort() || !running.getBindAddress().equals(saved.getBindAddress());
-        sb.append("<section class=\"gc-card gc-medium\" id=\"server\"><h2>서버 기동 설정</h2>")
-                .append("<p class=\"gc-muted\">GitCafe 가 접속을 받을 포트와 주소입니다. <strong>저장한 뒤 GitCafe 를 다시 시작해야 적용됩니다.</strong> ")
-                .append("저장 위치: <code>").append(Html.escape(saved.getFile().getAbsolutePath())).append("</code></p>")
-                .append("<p>지금 실행 중: 포트 <strong>").append(running.getPort()).append("</strong>, 바인딩 주소 <strong>")
-                .append(Html.escape(running.getBindAddress())).append("</strong></p>");
+        sb.append("<section class=\"gc-card gc-medium\" id=\"server\"><h2>").append(AdminPages.t(request, "admin.settings.server.title"))
+                .append("</h2><p class=\"gc-muted\">").append(AdminPages.t(request, "admin.settings.server.help"))
+                .append(" <strong>").append(AdminPages.t(request, "admin.settings.server.restartNote")).append("</strong> ")
+                .append(AdminPages.html(request, "admin.settings.server.file",
+                        "<code>" + Html.escape(saved.getFile().getAbsolutePath()) + "</code>"))
+                .append("</p><p>")
+                .append(AdminPages.html(request, "admin.settings.server.running", "<strong>" + running.getPort() + "</strong>",
+                        "<strong>" + Html.escape(running.getBindAddress()) + "</strong>"))
+                .append("</p>");
         if (pending) {
-            sb.append(Layout.alert(false, "저장된 값(포트 " + saved.getPort() + ", 바인딩 주소 " + saved.getBindAddress()
-                    + ")은 다시 시작하면 적용됩니다."));
+            sb.append(Layout.alert(false, Web.t(request, "admin.settings.server.pending", saved.getPort(), saved.getBindAddress())));
         }
         sb.append(Layout.alert(true, serverError))
                 .append("<form method=\"post\" action=\"").append(PATH).append("/server\" class=\"gc-form\">").append(csrf)
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">포트</span><input type=\"number\" name=\"")
-                .append(PORT_FIELD).append("\" value=\"")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.settings.field.port"))
+                .append("</span><input type=\"number\" name=\"").append(PORT_FIELD).append("\" value=\"")
                 .append(Html.escape(portInput == null ? String.valueOf(saved.getPort()) : portInput))
-                .append("\" min=\"1\" max=\"65535\" required><span class=\"gc-help\">1~65535 (기본값 ")
-                .append(ServerConfig.DEFAULT_PORT).append(")</span></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">바인딩 주소</span><input type=\"text\" name=\"")
-                .append(BIND_FIELD).append("\" value=\"")
+                .append("\" min=\"1\" max=\"65535\" required><span class=\"gc-help\">")
+                .append(AdminPages.t(request, "admin.settings.help.port", ServerConfig.DEFAULT_PORT)).append("</span></label>")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.settings.field.bind"))
+                .append("</span><input type=\"text\" name=\"").append(BIND_FIELD).append("\" value=\"")
                 .append(Html.escape(bindInput == null ? saved.getBindAddress() : bindInput))
-                .append("\" required maxlength=\"255\"><span class=\"gc-help\">0.0.0.0 은 모든 네트워크에서, 127.0.0.1 은 이 PC 에서만 접속을 받습니다. (기본값 ")
-                .append(ServerConfig.DEFAULT_BIND_ADDRESS).append(")</span></label>")
-                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">저장 (재시작 후 적용)</button></div></form></section>");
-        AdminPages.render(layout, request, response, PATH, TITLE, "", sb.toString());
+                .append("\" required maxlength=\"255\"><span class=\"gc-help\">")
+                .append(AdminPages.t(request, "admin.settings.help.bind", ServerConfig.DEFAULT_BIND_ADDRESS)).append("</span></label>")
+                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
+                .append(AdminPages.t(request, "admin.settings.server.save")).append("</button></div></form></section>");
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", sb.toString());
     }
 
     /**
-     * 설정 항목의 설명 문구를 반환한다.
+     * 설정 항목의 설명 문구 키를 반환한다.
      *
      * @param key 설정 항목
-     * @return 설명 문구
+     * @return 설명 문구 키. 설명이 없는 항목이면 null.
      */
     private static String helpOf(SettingKey key) {
         switch (key) {
             case LOGIN_FAIL_MAX_COUNT:
-                return "판정 시간 안에 비밀번호를 이 횟수만큼 틀리면 그 ID 와 접속 IP 의 로그인을 막습니다.";
+                return "admin.settings.help.loginFailMaxCount";
             case LOGIN_FAIL_WINDOW_MINUTES:
-                return "틀린 횟수를 세는 시간이며, 차단도 마지막으로 틀린 때부터 이 시간 동안 유지됩니다.";
+                return "admin.settings.help.loginFailWindow";
             case SESSION_TIMEOUT_MINUTES:
-                return "마지막 요청 뒤 이 시간이 지나면 로그아웃됩니다.";
+                return "admin.settings.help.sessionTimeout";
             case LOG_RETENTION_DAYS:
-                return "이 기간이 지난 DB 로그는 하루 한 번 지웁니다.";
+                return "admin.settings.help.logRetention";
             default:
-                return "";
+                return null;
         }
     }
 }

@@ -81,7 +81,7 @@ public final class SetupHandler {
             error = Web.t(request, Validators.checkPassword(password));
         }
         if (error == null && !password.equals(confirm)) {
-            error = "비밀번호 확인이 일치하지 않습니다.";
+            error = Web.t(request, "auth.setup.passwordMismatch");
         }
         if (error != null) {
             render(request, response, error, userId);
@@ -113,7 +113,7 @@ public final class SetupHandler {
         String content = Template.load(TEMPLATE).render(Values.of(
                 "csrf", Web.csrfToken(request),
                 "alert", Layout.alert(true, error),
-                "userId", userId));
-        response.sendHtml(layout.page(request, "초기설정", content));
+                "userId", userId), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "auth.setup.title"), content));
     }
 }

@@ -68,7 +68,7 @@ public final class GitAuthFilter implements HttpFilter {
             if (user == null) {
                 String message = headers.isEmpty() ? "Git 인증 정보 없음" : "Git 인증 실패";
                 context.getDbLogger().warn(LogType.AUTH, userId, request.getRemoteAddress(), message);
-                throw new HttpException(HttpStatus.UNAUTHORIZED, "GitCafe 사용자 ID 와 토큰이 필요합니다.")
+                throw HttpException.localized(HttpStatus.UNAUTHORIZED, "git.auth.required")
                         .header("WWW-Authenticate", "Basic realm=\"GitCafe\"");
             }
             request.setAttribute(ATTR_GIT_USER, user);

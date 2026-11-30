@@ -46,11 +46,11 @@ public final class AdminLogHandler {
     /** 로그 목록 한 쪽에 보여줄 건수. */
     public static final int PAGE_SIZE = 50;
 
-    /** 화면 제목. */
-    private static final String TITLE = "로그 조회";
+    /** 화면 제목의 문구 키. */
+    private static final String TITLE = "admin.logs.title";
 
-    /** 로그를 찾을 수 없을 때의 안내 문구. */
-    private static final String NOT_FOUND = "로그를 찾을 수 없습니다.";
+    /** 로그를 찾을 수 없을 때의 안내 문구 키. */
+    private static final String NOT_FOUND = "admin.logs.notFound";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -86,46 +86,63 @@ public final class AdminLogHandler {
         List<LogEntry> entries = db.execute(conn -> LogDao.list(conn, search, paging.getOffset(), PAGE_SIZE));
         final String filter = filterQuery(search);
 
+        String all = Web.t(request, "admin.logs.all");
         StringBuilder sb = new StringBuilder(8192);
-        sb.append("<section class=\"gc-card\"><h2>검색 조건</h2>")
+        sb.append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.logs.search.title")).append("</h2>")
                 .append("<form method=\"get\" action=\"").append(PATH).append("\" class=\"gc-form gc-filter\">")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">유형</span><select name=\"type\">")
-                .append(option("", "전체", search.getType() == null));
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.logs.col.type"))
+                .append("</span><select name=\"type\">")
+                .append(option("", all, search.getType() == null));
         for (LogType type : LogType.values()) {
-            sb.append(option(type.name(), type.getLabel() + " (" + type.name() + ")", type == search.getType()));
+            sb.append(option(type.name(), Web.label(request, type) + " (" + type.name() + ")", type == search.getType()));
         }
-        sb.append("</select></label><label class=\"gc-field\"><span class=\"gc-label\">심각도</span><select name=\"level\">")
-                .append(option("", "전체", search.getLevel() == null));
+        sb.append("</select></label><label class=\"gc-field\"><span class=\"gc-label\">")
+                .append(AdminPages.t(request, "admin.logs.col.level")).append("</span><select name=\"level\">")
+                .append(option("", all, search.getLevel() == null));
         for (LogLevel level : LogLevel.values()) {
             sb.append(option(level.name(), level.name(), level == search.getLevel()));
         }
         sb.append("</select></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">시작일</span><input type=\"date\" name=\"from\" value=\"")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.logs.field.from"))
+                .append("</span><input type=\"date\" name=\"from\" value=\"")
                 .append(search.getFrom() == null ? "" : search.getFrom().toString()).append("\"></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">종료일</span><input type=\"date\" name=\"to\" value=\"")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.logs.field.to"))
+                .append("</span><input type=\"date\" name=\"to\" value=\"")
                 .append(search.getTo() == null ? "" : search.getTo().toString()).append("\"></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">키워드</span><input type=\"text\" name=\"q\" value=\"")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(AdminPages.t(request, "admin.logs.field.keyword"))
+                .append("</span><input type=\"text\" name=\"q\" value=\"")
                 .append(Html.escape(search.getKeyword())).append("\" maxlength=\"").append(LogSearch.MAX_KEYWORD_LENGTH)
-                .append("\" placeholder=\"메시지, 사용자 ID, IP\"></label>")
-                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">조회</button>")
-                .append("<a class=\"gc-button gc-button-secondary\" href=\"").append(PATH).append("\">초기화</a></div></form></section>");
+                .append("\" placeholder=\"").append(AdminPages.t(request, "admin.logs.field.keywordPlaceholder")).append("\"></label>")
+                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
+                .append(AdminPages.t(request, "admin.logs.search.submit")).append("</button>")
+                .append("<a class=\"gc-button gc-button-secondary\" href=\"").append(PATH).append("\">")
+                .append(AdminPages.t(request, "admin.logs.search.reset")).append("</a></div></form></section>");
 
-        sb.append("<section class=\"gc-card\"><h2>로그 <span class=\"gc-muted gc-small\">").append(total).append("건</span></h2>");
+        sb.append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.logs.listTitle"))
+                .append(" <span class=\"gc-muted gc-small\">").append(AdminPages.t(request, "admin.logs.count", total))
+                .append("</span></h2>");
         if (entries.isEmpty()) {
-            sb.append("<p class=\"gc-muted\">조건에 맞는 로그가 없습니다.</p>");
+            sb.append("<p class=\"gc-muted\">").append(AdminPages.t(request, "admin.logs.empty")).append("</p>");
         } else {
-            sb.append("<table class=\"gc-table gc-log-table\"><thead><tr><th class=\"gc-col-date\">일시</th><th>유형</th>")
-                    .append("<th>심각도</th><th>사용자</th><th>IP</th><th>메시지</th></tr></thead><tbody>");
+            sb.append("<table class=\"gc-table gc-log-table\"><thead><tr><th class=\"gc-col-date\">")
+                    .append(AdminPages.t(request, "admin.logs.col.date")).append("</th><th>")
+                    .append(AdminPages.t(request, "admin.logs.col.type")).append("</th><th>")
+                    .append(AdminPages.t(request, "admin.logs.col.level")).append("</th><th>")
+                    .append(AdminPages.t(request, "admin.logs.col.user")).append("</th><th>")
+                    .append(AdminPages.t(request, "admin.logs.col.ip")).append("</th><th>")
+                    .append(AdminPages.t(request, "admin.logs.col.message")).append("</th></tr></thead><tbody>");
+            String noMessage = Web.t(request, "admin.logs.noMessage");
+            String hasDetail = Web.t(request, "admin.logs.hasDetail");
             for (LogEntry entry : entries) {
                 sb.append("<tr><td class=\"gc-col-date\">").append(Html.escape(Dates.formatSeconds(entry.getCreatedAt())))
-                        .append("</td><td>").append(Html.escape(typeLabel(entry.getType()))).append("</td><td>")
+                        .append("</td><td>").append(Html.escape(typeLabel(request, entry.getType()))).append("</td><td>")
                         .append(levelBadge(entry.getLevel())).append("</td><td>").append(Html.escape(nullToEmpty(entry.getUserId())))
                         .append("</td><td>").append(Html.escape(nullToEmpty(entry.getClientIp())))
                         .append("</td><td class=\"gc-log-message\"><a href=\"")
                         .append(Html.escape(detailUrl(entry.getLogNo(), filter, paging.getPage()))).append("\">")
-                        .append(Html.escape(entry.getMessage().isEmpty() ? "(내용 없음)" : entry.getMessage())).append("</a>");
+                        .append(Html.escape(entry.getMessage().isEmpty() ? noMessage : entry.getMessage())).append("</a>");
                 if (entry.hasDetail()) {
-                    sb.append(' ').append(AdminPages.badge("상세", "muted"));
+                    sb.append(' ').append(AdminPages.badge(hasDetail, "muted"));
                 }
                 sb.append("</td></tr>");
             }
@@ -133,7 +150,7 @@ public final class AdminLogHandler {
         }
         sb.append(paging.html(request, page -> listUrl(filter, page))).append("</section>");
         String alert = notices.isEmpty() ? "" : Layout.alert(true, String.join(" ", notices));
-        AdminPages.render(layout, request, response, PATH, TITLE, alert, sb.toString());
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), alert, sb.toString());
     }
 
     /**
@@ -148,34 +165,38 @@ public final class AdminLogHandler {
         final long logNo = AdminPages.parseNumber(request.getPathVariable("logNo"), NOT_FOUND);
         LogEntry entry = context.getDatabase().execute(conn -> LogDao.findByNo(conn, logNo));
         if (entry == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         LogSearch search = parseSearch(request, new ArrayList<String>());
         String back = listUrl(filterQuery(search), Math.max(1, pageParam(request)));
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<p class=\"gc-small\"><a href=\"").append(Html.escape(back)).append("\">로그 목록으로</a></p>")
-                .append("<section class=\"gc-card\"><h2>로그 #").append(entry.getLogNo()).append("</h2>")
-                .append("<table class=\"gc-table gc-info-table\"><tbody>")
-                .append(row("일시", Html.escape(Dates.formatSeconds(entry.getCreatedAt()))))
-                .append(row("유형", Html.escape(typeLabel(entry.getType()) + " (" + entry.getType() + ")")))
-                .append(row("심각도", levelBadge(entry.getLevel())))
-                .append(row("사용자", Html.escape(nullToEmpty(entry.getUserId()))))
-                .append(row("IP", Html.escape(nullToEmpty(entry.getClientIp()))))
-                .append(row("메시지", "<span class=\"gc-log-message\">" + Html.escape(entry.getMessage()) + "</span>"))
+        sb.append("<p class=\"gc-small\"><a href=\"").append(Html.escape(back)).append("\">")
+                .append(AdminPages.t(request, "admin.logs.backToList")).append("</a></p>")
+                .append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.logs.detailTitle", entry.getLogNo()))
+                .append("</h2><table class=\"gc-table gc-info-table\"><tbody>")
+                .append(row(request, "admin.logs.col.date", Html.escape(Dates.formatSeconds(entry.getCreatedAt()))))
+                .append(row(request, "admin.logs.col.type",
+                        Html.escape(typeLabel(request, entry.getType()) + " (" + entry.getType() + ")")))
+                .append(row(request, "admin.logs.col.level", levelBadge(entry.getLevel())))
+                .append(row(request, "admin.logs.col.user", Html.escape(nullToEmpty(entry.getUserId()))))
+                .append(row(request, "admin.logs.col.ip", Html.escape(nullToEmpty(entry.getClientIp()))))
+                .append(row(request, "admin.logs.col.message",
+                        "<span class=\"gc-log-message\">" + Html.escape(entry.getMessage()) + "</span>"))
                 .append("</tbody></table>");
         if (entry.getDetail() != null) {
-            sb.append("<h3 class=\"gc-subtitle\">상세 내용</h3><pre class=\"gc-code gc-log-detail\"><code>")
+            sb.append("<h3 class=\"gc-subtitle\">").append(AdminPages.t(request, "admin.logs.detail"))
+                    .append("</h3><pre class=\"gc-code gc-log-detail\"><code>")
                     .append(Html.escape(entry.getDetail())).append("</code></pre>");
         }
         sb.append("</section>");
-        AdminPages.render(layout, request, response, PATH, TITLE + " - #" + entry.getLogNo(), "", sb.toString());
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE) + " - #" + entry.getLogNo(), "", sb.toString());
     }
 
     /**
      * 요청의 쿼리에서 검색 조건을 읽는다.
      *
      * @param request 요청
-     * @param notices 무시한 조건이 있으면 안내 문구를 담을 목록
+     * @param notices 무시한 조건이 있으면 안내 문구(화면 언어, 이스케이프 전)를 담을 목록
      * @return 검색 조건
      */
     static LogSearch parseSearch(HttpRequest request, List<String> notices) {
@@ -193,8 +214,8 @@ public final class AdminLogHandler {
                 level = candidate;
             }
         }
-        LocalDate from = parseDate(Web.query(request, "from"), "시작일", notices);
-        LocalDate to = parseDate(Web.query(request, "to"), "종료일", notices);
+        LocalDate from = parseDate(request, Web.query(request, "from"), "admin.logs.error.badFrom", notices);
+        LocalDate to = parseDate(request, Web.query(request, "to"), "admin.logs.error.badTo", notices);
         if (from != null && to != null && from.isAfter(to)) {
             LocalDate swap = from;
             from = to;
@@ -206,12 +227,13 @@ public final class AdminLogHandler {
     /**
      * yyyy-MM-dd 형식의 날짜를 읽는다.
      *
-     * @param text    입력 값
-     * @param label   안내 문구에 쓸 항목 이름
-     * @param notices 형식이 틀렸을 때 안내 문구를 담을 목록
+     * @param request   요청 (안내 문구 언어)
+     * @param text      입력 값
+     * @param noticeKey 형식이 틀렸을 때 보여줄 안내 문구의 키
+     * @param notices   형식이 틀렸을 때 안내 문구를 담을 목록
      * @return 날짜. 비어 있거나 형식이 틀리면 null.
      */
-    private static LocalDate parseDate(String text, String label, List<String> notices) {
+    private static LocalDate parseDate(HttpRequest request, String text, String noticeKey, List<String> notices) {
         String value = text == null ? "" : text.trim();
         if (value.isEmpty()) {
             return null;
@@ -223,7 +245,7 @@ public final class AdminLogHandler {
         } catch (DateTimeParseException e) {
             // 아래에서 안내한다.
         }
-        notices.add(label + " 형식이 올바르지 않아 무시했습니다. (예: 2026-11-30)");
+        notices.add(Web.t(request, noticeKey));
         return null;
     }
 
@@ -309,24 +331,26 @@ public final class AdminLogHandler {
     /**
      * 상세 표의 한 줄 HTML 을 만든다.
      *
-     * @param label     항목 이름 (HTML 특수문자가 없는 고정 글자)
+     * @param request   요청 (항목 이름 언어)
+     * @param labelKey  항목 이름의 문구 키 (자동 이스케이프)
      * @param valueHtml 값 HTML (이미 이스케이프한 것)
      * @return 표 줄 HTML
      */
-    private static String row(String label, String valueHtml) {
-        return "<tr><th>" + label + "</th><td>" + valueHtml + "</td></tr>";
+    private static String row(HttpRequest request, String labelKey, String valueHtml) {
+        return "<tr><th>" + AdminPages.t(request, labelKey) + "</th><td>" + valueHtml + "</td></tr>";
     }
 
     /**
      * 로그 유형 이름을 화면 표시 이름으로 바꾼다.
      *
-     * @param type 유형 이름 (AUTH 등)
+     * @param request 요청 (표시 이름 언어)
+     * @param type    유형 이름 (AUTH 등)
      * @return 화면 표시 이름. 알 수 없는 유형이면 이름 그대로.
      */
-    private static String typeLabel(String type) {
+    private static String typeLabel(HttpRequest request, String type) {
         for (LogType candidate : LogType.values()) {
             if (candidate.name().equals(type)) {
-                return candidate.getLabel();
+                return Web.label(request, candidate);
             }
         }
         return nullToEmpty(type);

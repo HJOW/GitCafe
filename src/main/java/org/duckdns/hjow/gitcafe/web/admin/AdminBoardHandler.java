@@ -38,15 +38,14 @@ public final class AdminBoardHandler {
     /** 게시판 관리 화면 주소. */
     static final String PATH = "/admin/boards";
 
-    /** 화면 제목. */
-    private static final String TITLE = "게시판 관리";
+    /** 화면 제목의 문구 키. */
+    private static final String TITLE = "admin.boards.title";
 
-    /** 게시판을 찾을 수 없을 때의 안내 문구. */
-    private static final String NOT_FOUND = "게시판을 찾을 수 없습니다.";
+    /** 게시판을 찾을 수 없을 때의 안내 문구 키. */
+    private static final String NOT_FOUND = "admin.boards.notFound";
 
-    /** 표시 순서가 잘못되었을 때의 안내 문구. */
-    private static final String BAD_SORT_ORDER = "표시 순서는 " + Validators.BOARD_SORT_MIN + " 이상 "
-            + Validators.BOARD_SORT_MAX + " 이하의 숫자로 입력해 주세요.";
+    /** 표시 순서가 잘못되었을 때의 안내 문구 키. 자리 값: {0} 최솟값, {1} 최댓값. ({@link #badSortOrder(HttpRequest)}) */
+    private static final String BAD_SORT_ORDER = "admin.boards.error.sortOrder";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -92,7 +91,7 @@ public final class AdminBoardHandler {
         final boolean adminOnly = "1".equals(Web.form(request, "adminOnly"));
         String error = Web.t(request, Validators.checkBoardName(name));
         if (error == null && sortOrder == null) {
-            error = BAD_SORT_ORDER;
+            error = badSortOrder(request);
         }
         if (error != null) {
             render(request, response, null, error, name, sortText, adminOnly);
@@ -102,7 +101,7 @@ public final class AdminBoardHandler {
                 BoardDao.insert(conn, name, sortOrder.intValue(), adminOnly, false))).longValue();
         AdminPages.log(context, request, "게시판 신설: " + name + "(#" + boardNo + ") (표시 순서 " + sortOrder
                 + ", 관리자만 등록: " + yesNo(adminOnly) + ")");
-        Web.flash(request, false, "게시판 '" + name + "' 을(를) 만들었습니다.");
+        Web.flash(request, false, Web.t(request, "admin.boards.flash.created", name));
         response.redirect(PATH);
     }
 
@@ -121,21 +120,22 @@ public final class AdminBoardHandler {
         final boolean adminOnly = "1".equals(Web.form(request, "adminOnly"));
         String error = Web.t(request, Validators.checkBoardName(name));
         if (error == null && sortOrder == null) {
-            error = BAD_SORT_ORDER;
+            error = badSortOrder(request);
         }
         if (error != null) {
-            render(request, response, "'" + board.getName() + "' 게시판을 저장하지 못했습니다. " + error, null, "", null, false);
+            render(request, response, Web.t(request, "admin.boards.error.saveFailed", board.getName(), error), null, "", null,
+                    false);
             return;
         }
         boolean updated = context.getDatabase().execute(conn -> Boolean.valueOf(
                 BoardDao.update(conn, board.getBoardNo(), name, sortOrder.intValue(), adminOnly))).booleanValue();
         if (!updated) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         AdminPages.log(context, request, "게시판 설정 변경: #" + board.getBoardNo() + " 이름 '" + board.getName() + "' → '" + name
                 + "', 표시 순서 " + board.getSortOrder() + " → " + sortOrder + ", 관리자만 등록 "
                 + yesNo(board.isAdminOnlyWrite()) + " → " + yesNo(adminOnly));
-        Web.flash(request, false, "게시판 '" + name + "' 의 설정을 저장했습니다.");
+        Web.flash(request, false, Web.t(request, "admin.boards.flash.updated", name));
         response.redirect(PATH);
     }
 
@@ -150,7 +150,7 @@ public final class AdminBoardHandler {
         AdminPages.requireMaster(request);
         final Board board = loadBoard(request);
         if (board.isSystem()) {
-            Web.flash(request, true, "공지사항(시스템 게시판)은 로그인 직후 화면에 쓰이므로 삭제할 수 없습니다.");
+            Web.flash(request, true, Web.t(request, "admin.boards.flash.systemNoDelete"));
             response.redirect(PATH);
             return;
         }
@@ -160,9 +160,9 @@ public final class AdminBoardHandler {
         if (deleted) {
             AdminPages.log(context, request, "게시판 삭제: " + board.getName() + "(#" + board.getBoardNo() + "), 게시글 "
                     + posts + "개 함께 삭제");
-            Web.flash(request, false, "게시판 '" + board.getName() + "' 과(와) 게시글 " + posts + "개를 삭제했습니다.");
+            Web.flash(request, false, Web.t(request, "admin.boards.flash.deleted", board.getName(), posts));
         } else {
-            Web.flash(request, true, "이미 삭제된 게시판입니다.");
+            Web.flash(request, true, Web.t(request, "admin.boards.flash.alreadyDeleted"));
         }
         response.redirect(PATH);
     }
@@ -178,13 +178,23 @@ public final class AdminBoardHandler {
         final long boardNo = AdminPages.parseNumber(request.getPathVariable("boardNo"), NOT_FOUND);
         Board board = context.getDatabase().execute(conn -> BoardDao.findByNo(conn, boardNo));
         if (board == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         return board;
     }
 
     /**
-     * 예/아니오 글자를 만든다.
+     * 표시 순서가 잘못되었을 때의 안내 문구를 이 요청의 언어로 만든다.
+     *
+     * @param request 요청
+     * @return 안내 문구 (이스케이프 전)
+     */
+    private static String badSortOrder(HttpRequest request) {
+        return Web.t(request, BAD_SORT_ORDER, Validators.BOARD_SORT_MIN, Validators.BOARD_SORT_MAX);
+    }
+
+    /**
+     * 예/아니오 글자를 만든다. ADMIN 로그에만 쓰므로 한국어 그대로 둔다.
      *
      * @param value 값
      * @return true 이면 "예", false 이면 "아니오"
@@ -217,11 +227,13 @@ public final class AdminBoardHandler {
         }
         String csrf = Layout.csrfInput(request);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<section class=\"gc-card\"><h2>게시판 목록 <span class=\"gc-muted gc-small\">").append(boards.size())
-                .append("개</span></h2><p class=\"gc-muted\">표시 순서가 작은 게시판부터 커뮤니티 메뉴에 나옵니다. ")
-                .append("공지사항(시스템 게시판)의 최근 글은 로그인 직후 화면에 나오며, 이 게시판은 삭제할 수 없습니다.</p>");
+        String nameLabel = AdminPages.t(request, "admin.boards.field.name");
+        String sortLabel = AdminPages.t(request, "admin.boards.field.sortOrder");
+        sb.append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.boards.listTitle"))
+                .append(" <span class=\"gc-muted gc-small\">").append(AdminPages.t(request, "admin.boards.count", boards.size()))
+                .append("</span></h2><p class=\"gc-muted\">").append(AdminPages.t(request, "admin.boards.help")).append("</p>");
         if (boards.isEmpty()) {
-            sb.append("<p class=\"gc-muted\">게시판이 없습니다.</p>");
+            sb.append("<p class=\"gc-muted\">").append(AdminPages.t(request, "admin.boards.empty")).append("</p>");
         }
         for (Board board : boards) {
             Long count = postCounts.get(Long.valueOf(board.getBoardNo()));
@@ -230,42 +242,52 @@ public final class AdminBoardHandler {
             sb.append("<div class=\"gc-board-item gc-card\" id=\"board-").append(board.getBoardNo()).append("\">")
                     .append("<form method=\"post\" action=\"").append(base).append("/edit\" class=\"gc-row-form\">").append(csrf)
                     .append("<input type=\"text\" name=\"name\" value=\"").append(Html.escape(board.getName()))
-                    .append("\" required maxlength=\"").append(Validators.BOARD_NAME_MAX).append("\" aria-label=\"게시판 이름\">")
-                    .append("<label class=\"gc-check\">표시 순서 <input type=\"number\" name=\"sortOrder\" value=\"")
+                    .append("\" required maxlength=\"").append(Validators.BOARD_NAME_MAX).append("\" aria-label=\"")
+                    .append(AdminPages.t(request, "admin.boards.field.boardName")).append("\">")
+                    .append("<label class=\"gc-check\">").append(sortLabel)
+                    .append(" <input type=\"number\" name=\"sortOrder\" value=\"")
                     .append(board.getSortOrder()).append("\" min=\"").append(Validators.BOARD_SORT_MIN).append("\" max=\"")
                     .append(Validators.BOARD_SORT_MAX).append("\" required></label>")
                     .append("<label class=\"gc-check\"><input type=\"checkbox\" name=\"adminOnly\" value=\"1\"")
-                    .append(board.isAdminOnlyWrite() ? " checked" : "").append("> 관리자만 등록</label>")
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-small\">저장</button></form>")
-                    .append("<div class=\"gc-row-form gc-board-meta\"><span class=\"gc-muted gc-small\">게시글 ").append(posts)
-                    .append("개 · <a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">게시판 보기</a></span>");
+                    .append(board.isAdminOnlyWrite() ? " checked" : "").append("> ")
+                    .append(AdminPages.t(request, "admin.boards.field.adminOnlyShort")).append("</label>")
+                    .append("<button type=\"submit\" class=\"gc-button gc-button-small\">")
+                    .append(AdminPages.t(request, "admin.boards.save")).append("</button></form>")
+                    .append("<div class=\"gc-row-form gc-board-meta\"><span class=\"gc-muted gc-small\">")
+                    .append(AdminPages.t(request, "admin.boards.postCount", posts))
+                    .append(" · <a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">")
+                    .append(AdminPages.t(request, "admin.boards.viewBoard")).append("</a></span>");
             if (board.isSystem()) {
-                sb.append(AdminPages.badge("시스템 게시판", "ok"));
+                sb.append(AdminPages.badge(Web.t(request, "admin.boards.systemBadge"), "ok"));
             } else {
                 sb.append("<form method=\"post\" action=\"").append(base).append("/delete\" class=\"gc-inline-form\" data-confirm=\"")
-                        .append(Html.escape("게시판 '" + board.getName() + "' 과(와) 게시글 " + posts
-                                + "개를 모두 삭제할까요? 되돌릴 수 없습니다."))
+                        .append(AdminPages.t(request, "admin.boards.deleteConfirm", board.getName(), posts))
                         .append("\">").append(csrf)
-                        .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-danger\">삭제</button></form>");
+                        .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-danger\">")
+                        .append(AdminPages.t(request, "admin.boards.delete")).append("</button></form>");
             }
             sb.append("</div></div>");
         }
         sb.append("</section>");
 
-        sb.append("<section class=\"gc-card gc-medium\" id=\"new-board\"><h2>게시판 신설</h2>").append(Layout.alert(true, createError))
+        sb.append("<section class=\"gc-card gc-medium\" id=\"new-board\"><h2>").append(AdminPages.t(request, "admin.boards.create.title"))
+                .append("</h2>").append(Layout.alert(true, createError))
                 .append("<form method=\"post\" action=\"").append(PATH).append("/new\" class=\"gc-form\">").append(csrf)
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">이름</span><input type=\"text\" name=\"name\" value=\"")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(nameLabel)
+                .append("</span><input type=\"text\" name=\"name\" value=\"")
                 .append(Html.escape(name)).append("\" required maxlength=\"").append(Validators.BOARD_NAME_MAX).append("\">")
-                .append("<span class=\"gc-help\">1~").append(Validators.BOARD_NAME_MAX)
-                .append("자. 다른 게시판과 이름이 같아도 됩니다.</span></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">표시 순서</span><input type=\"number\" name=\"sortOrder\" value=\"")
+                .append("<span class=\"gc-help\">").append(AdminPages.t(request, "admin.boards.help.name", Validators.BOARD_NAME_MAX))
+                .append("</span></label>")
+                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(sortLabel)
+                .append("</span><input type=\"number\" name=\"sortOrder\" value=\"")
                 .append(Html.escape(sortValue)).append("\" min=\"").append(Validators.BOARD_SORT_MIN).append("\" max=\"")
                 .append(Validators.BOARD_SORT_MAX).append("\" required><span class=\"gc-help\">")
-                .append(Validators.BOARD_SORT_MIN).append("~").append(Validators.BOARD_SORT_MAX)
-                .append(". 작은 값이 메뉴의 앞에 나옵니다.</span></label>")
+                .append(AdminPages.t(request, "admin.boards.help.sortOrder", Validators.BOARD_SORT_MIN, Validators.BOARD_SORT_MAX))
+                .append("</span></label>")
                 .append("<label class=\"gc-check\"><input type=\"checkbox\" name=\"adminOnly\" value=\"1\"")
-                .append(adminOnly ? " checked" : "").append("> 관리자만 글을 등록할 수 있게 하기</label>")
-                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">게시판 만들기</button></div></form></section>");
-        AdminPages.render(layout, request, response, PATH, TITLE, Layout.alert(true, listError), sb.toString());
+                .append(adminOnly ? " checked" : "").append("> ").append(AdminPages.t(request, "admin.boards.field.adminOnly"))
+                .append("</label><div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
+                .append(AdminPages.t(request, "admin.boards.create.submit")).append("</button></div></form></section>");
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), Layout.alert(true, listError), sb.toString());
     }
 }

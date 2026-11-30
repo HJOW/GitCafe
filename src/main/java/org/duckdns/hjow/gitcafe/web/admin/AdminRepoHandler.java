@@ -48,11 +48,14 @@ public final class AdminRepoHandler {
     /** 저장소 목록 화면 주소. */
     static final String PATH = "/admin/repos";
 
-    /** 화면 제목. */
-    private static final String TITLE = "저장소 관리";
+    /** 화면 제목의 문구 키. */
+    private static final String TITLE = "admin.repos.title";
 
-    /** 저장소를 찾을 수 없을 때의 안내 문구. */
-    private static final String NOT_FOUND = "저장소를 찾을 수 없습니다.";
+    /** 저장소를 찾을 수 없을 때의 안내 문구 키. */
+    private static final String NOT_FOUND = "admin.repos.notFound";
+
+    /** 권한 목록에 없는 사용자일 때의 안내 문구 키. */
+    private static final String NOT_IN_LIST = "admin.repos.flash.notInList";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -94,13 +97,18 @@ public final class AdminRepoHandler {
         List<RepoInfo> repos = db.execute(RepoDao::listAll);
         Map<Long, Integer> permCounts = db.execute(RepoPermDao::countByRepo);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<section class=\"gc-card\"><h2>저장소 목록 <span class=\"gc-muted gc-small\">").append(repos.size())
-                .append("개</span></h2>");
+        sb.append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.repos.listTitle"))
+                .append(" <span class=\"gc-muted gc-small\">").append(AdminPages.t(request, "admin.repos.count", repos.size()))
+                .append("</span></h2>");
         if (repos.isEmpty()) {
-            sb.append("<p class=\"gc-muted\">이 서버에 만든 저장소가 없습니다.</p>");
+            sb.append("<p class=\"gc-muted\">").append(AdminPages.t(request, "admin.repos.empty")).append("</p>");
         } else {
-            sb.append("<table class=\"gc-table\"><thead><tr><th>고유ID</th><th>이름</th><th>소유자</th>")
-                    .append("<th class=\"gc-col-num\">권한 사용자</th><th class=\"gc-col-date\">생성 일시</th><th></th></tr></thead><tbody>");
+            sb.append("<table class=\"gc-table\"><thead><tr><th>").append(AdminPages.t(request, "admin.repos.col.repoId"))
+                    .append("</th><th>").append(AdminPages.t(request, "admin.repos.col.name"))
+                    .append("</th><th>").append(AdminPages.t(request, "admin.repos.col.owner"))
+                    .append("</th><th class=\"gc-col-num\">").append(AdminPages.t(request, "admin.repos.col.users"))
+                    .append("</th><th class=\"gc-col-date\">").append(AdminPages.t(request, "admin.repos.col.created"))
+                    .append("</th><th></th></tr></thead><tbody>");
             for (RepoInfo repo : repos) {
                 Integer count = permCounts.get(Long.valueOf(repo.getRepoNo()));
                 sb.append("<tr><td><a href=\"").append(repoUrl(repo)).append("\">").append(Html.escape(repo.getRepoId()))
@@ -109,12 +117,12 @@ public final class AdminRepoHandler {
                         .append(count == null ? 0 : count.intValue()).append("</td><td class=\"gc-col-date\">")
                         .append(Html.escape(Dates.format(repo.getCreatedAt()))).append("</td><td>")
                         .append("<a class=\"gc-button gc-button-small gc-button-secondary\" href=\"").append(repoUrl(repo))
-                        .append("\">관리</a></td></tr>");
+                        .append("\">").append(AdminPages.t(request, "admin.repos.manage")).append("</a></td></tr>");
             }
             sb.append("</tbody></table>");
         }
         sb.append("</section>");
-        AdminPages.render(layout, request, response, PATH, TITLE, "", sb.toString());
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", sb.toString());
     }
 
     /**
@@ -147,7 +155,7 @@ public final class AdminRepoHandler {
         }
         AdminPages.log(context, request, "저장소 소유자 변경: " + repo.getRepoId() + " (" + repo.getOwnerNickname()
                 + " → " + ownerId + ")");
-        Web.flash(request, false, "소유자를 " + ownerId + " 사용자로 바꿨습니다.");
+        Web.flash(request, false, Web.t(request, "admin.repos.flash.ownerChanged", ownerId));
         response.redirect(repoUrl(repo));
     }
 
@@ -165,9 +173,9 @@ public final class AdminRepoHandler {
         final PermType type = PermType.parse(Web.form(request, "permType"));
         String error;
         if (userId.isEmpty()) {
-            error = "추가할 사용자의 ID 를 입력해 주세요.";
+            error = Web.t(request, "admin.repos.error.userIdRequired");
         } else if (type == null) {
-            error = "권한 종류를 골라 주세요.";
+            error = Web.t(request, "admin.repos.error.permTypeRequired");
         } else {
             error = Web.t(request, context.getDatabase().execute(conn -> RepoPermissions.grant(conn, repo, userId, type)));
         }
@@ -176,7 +184,7 @@ public final class AdminRepoHandler {
             return;
         }
         AdminPages.log(context, request, "저장소 권한 추가: " + repo.getRepoId() + " / " + userId + " / " + type.getLabel());
-        Web.flash(request, false, userId + " 사용자에게 " + type.getLabel() + " 권한을 주었습니다.");
+        Web.flash(request, false, Web.t(request, "admin.repos.flash.granted", userId, Web.label(request, type)));
         response.redirect(repoUrl(repo) + "#users");
     }
 
@@ -193,16 +201,16 @@ public final class AdminRepoHandler {
         final long userNo = userNoParam(request);
         final PermType type = PermType.parse(Web.form(request, "permType"));
         if (type == null) {
-            throw new HttpException(HttpStatus.BAD_REQUEST, "권한 종류가 올바르지 않습니다.");
+            throw HttpException.localized(HttpStatus.BAD_REQUEST, "admin.repos.error.badPermType");
         }
         boolean updated = context.getDatabase()
                 .execute(conn -> Boolean.valueOf(RepoPermDao.update(conn, repo.getRepoNo(), userNo, type))).booleanValue();
         String userId = userIdOf(userNo);
         if (updated) {
             AdminPages.log(context, request, "저장소 권한 변경: " + repo.getRepoId() + " / " + userId + " / " + type.getLabel());
-            Web.flash(request, false, userId + " 사용자의 권한을 " + type.getLabel() + "(으)로 바꿨습니다.");
+            Web.flash(request, false, Web.t(request, "admin.repos.flash.permChanged", userId, Web.label(request, type)));
         } else {
-            Web.flash(request, true, "목록에 없는 사용자입니다. 화면을 새로 고쳐 주세요.");
+            Web.flash(request, true, Web.t(request, NOT_IN_LIST));
         }
         response.redirect(repoUrl(repo) + "#users");
     }
@@ -223,9 +231,9 @@ public final class AdminRepoHandler {
                 .execute(conn -> Boolean.valueOf(RepoPermDao.delete(conn, repo.getRepoNo(), userNo))).booleanValue();
         if (removed) {
             AdminPages.log(context, request, "저장소 권한 철회: " + repo.getRepoId() + " / " + userId);
-            Web.flash(request, false, userId + " 사용자의 권한을 철회했습니다.");
+            Web.flash(request, false, Web.t(request, "admin.repos.flash.revoked", userId));
         } else {
-            Web.flash(request, true, "목록에 없는 사용자입니다. 화면을 새로 고쳐 주세요.");
+            Web.flash(request, true, Web.t(request, NOT_IN_LIST));
         }
         response.redirect(repoUrl(repo) + "#users");
     }
@@ -248,7 +256,7 @@ public final class AdminRepoHandler {
             return;
         }
         AdminPages.log(context, request, "저장소 삭제: " + repo.getRepoId() + " (소유자: " + repo.getOwnerNickname() + ")");
-        Web.flash(request, false, "저장소 '" + repo.getName() + "' (" + repo.getRepoId() + ") 을(를) 삭제했습니다.");
+        Web.flash(request, false, Web.t(request, "admin.repos.flash.deleted", repo.getName(), repo.getRepoId()));
         response.redirect(PATH);
     }
 
@@ -262,11 +270,11 @@ public final class AdminRepoHandler {
     private RepoInfo loadRepo(HttpRequest request) throws Exception {
         final String repoId = request.getPathVariable("id");
         if (!Validators.isValidRepoId(repoId)) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         RepoInfo repo = context.getDatabase().execute(conn -> RepoDao.findByRepoId(conn, repoId));
         if (repo == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         return repo;
     }
@@ -282,7 +290,7 @@ public final class AdminRepoHandler {
         try {
             return Long.parseLong(Web.form(request, "userNo"));
         } catch (NumberFormatException e) {
-            throw new HttpException(HttpStatus.BAD_REQUEST, "사용자 값이 올바르지 않습니다.");
+            throw HttpException.localized(HttpStatus.BAD_REQUEST, "admin.repos.error.badUserNo");
         }
     }
 
@@ -317,40 +325,52 @@ public final class AdminRepoHandler {
         String base = repoUrl(repo);
         String csrf = Layout.csrfInput(request);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<p class=\"gc-small\"><a href=\"").append(PATH).append("\">저장소 목록으로</a></p>")
+        sb.append("<p class=\"gc-small\"><a href=\"").append(PATH).append("\">")
+                .append(AdminPages.t(request, "admin.repos.backToList")).append("</a></p>")
                 .append("<section class=\"gc-card\"><h2>").append(Html.escape(repo.getName())).append("</h2>")
                 .append("<table class=\"gc-table gc-info-table\"><tbody>")
-                .append("<tr><th>고유ID</th><td>").append(Html.escape(repo.getRepoId())).append("</td></tr>")
-                .append("<tr><th>소유자</th><td>").append(Html.escape(repo.getOwnerNickname()));
+                .append("<tr><th>").append(AdminPages.t(request, "admin.repos.col.repoId")).append("</th><td>")
+                .append(Html.escape(repo.getRepoId())).append("</td></tr>")
+                .append("<tr><th>").append(AdminPages.t(request, "admin.repos.col.owner")).append("</th><td>")
+                .append(Html.escape(repo.getOwnerNickname()));
         if (owner != null) {
             sb.append(" <span class=\"gc-muted\">(<a href=\"").append(AdminUserHandler.userUrl(owner.getUserNo())).append("\">")
                     .append(Html.escape(owner.getUserId())).append("</a>)</span>");
         }
-        sb.append("</td></tr><tr><th>생성 일시</th><td>").append(Html.escape(Dates.format(repo.getCreatedAt())))
-                .append("</td></tr><tr><th>설명</th><td class=\"gc-repo-desc\">").append(Html.escape(repo.getDescription()))
+        String ownerPlaceholder = AdminPages.t(request, "admin.repos.owner.placeholder");
+        sb.append("</td></tr><tr><th>").append(AdminPages.t(request, "admin.repos.col.created")).append("</th><td>")
+                .append(Html.escape(Dates.format(repo.getCreatedAt())))
+                .append("</td></tr><tr><th>").append(AdminPages.t(request, "admin.repos.col.description"))
+                .append("</th><td class=\"gc-repo-desc\">").append(Html.escape(repo.getDescription()))
                 .append("</td></tr></tbody></table><p><a class=\"gc-button gc-button-small gc-button-secondary\" href=\"/repo/")
-                .append(UrlCodec.encode(repo.getRepoId())).append("\">저장소 페이지 보기</a></p></section>");
+                .append(UrlCodec.encode(repo.getRepoId())).append("\">").append(AdminPages.t(request, "admin.repos.viewPage"))
+                .append("</a></p></section>");
 
-        sb.append("<section class=\"gc-card\" id=\"owner\"><h2>소유자 변경</h2>")
-                .append("<p class=\"gc-muted\">새 소유자의 ID 를 입력합니다. 이전 소유자에게는 이 저장소의 권한이 남지 않으므로, ")
-                .append("필요하면 바꾼 뒤 아래 사용자 권한에서 다시 추가해 주세요.</p>")
+        sb.append("<section class=\"gc-card\" id=\"owner\"><h2>").append(AdminPages.t(request, "admin.repos.owner.title"))
+                .append("</h2><p class=\"gc-muted\">").append(AdminPages.t(request, "admin.repos.owner.help")).append("</p>")
                 .append("<form method=\"post\" action=\"").append(base).append("/owner\" class=\"gc-row-form\"")
-                .append(" data-confirm=\"이 저장소의 소유자를 바꿀까요?\">").append(csrf)
+                .append(" data-confirm=\"").append(AdminPages.t(request, "admin.repos.owner.confirm")).append("\">").append(csrf)
                 .append("<input type=\"text\" name=\"ownerId\" value=\"").append(Html.escape(ownerInput))
-                .append("\" placeholder=\"새 소유자 ID\" aria-label=\"새 소유자 ID\" required maxlength=\"40\">")
-                .append("<button type=\"submit\" class=\"gc-button gc-button-small\">소유자 변경</button></form></section>");
+                .append("\" placeholder=\"").append(ownerPlaceholder).append("\" aria-label=\"").append(ownerPlaceholder)
+                .append("\" required maxlength=\"40\">")
+                .append("<button type=\"submit\" class=\"gc-button gc-button-small\">")
+                .append(AdminPages.t(request, "admin.repos.owner.submit")).append("</button></form></section>");
 
         sb.append("<div id=\"users\">")
-                .append(RepoPermissionView.section(request, "사용자 권한", base + "/users", perms, addUserId))
+                .append(RepoPermissionView.section(request, Web.t(request, "admin.repos.users.title"), base + "/users", perms,
+                        addUserId))
                 .append("</div>");
 
-        sb.append("<section class=\"gc-card gc-danger-zone\" id=\"delete\"><h2>저장소 삭제</h2>")
-                .append("<p>저장소와 그 안의 모든 커밋, 파일, 접근 권한이 지워집니다. <strong>되돌릴 수 없습니다.</strong></p>")
+        sb.append("<section class=\"gc-card gc-danger-zone\" id=\"delete\"><h2>")
+                .append(AdminPages.t(request, "admin.repos.delete.title")).append("</h2>")
+                .append("<p>").append(AdminPages.t(request, "admin.repos.delete.help"))
+                .append(" <strong>").append(AdminPages.t(request, "admin.irreversible")).append("</strong></p>")
                 .append("<form method=\"post\" action=\"").append(base).append("/delete\" class=\"gc-inline-form\" data-confirm=\"")
-                .append(Html.escape("저장소 " + repo.getName() + " (" + repo.getRepoId() + ") 을(를) 삭제할까요? 되돌릴 수 없습니다."))
+                .append(AdminPages.t(request, "admin.repos.delete.confirm", repo.getName(), repo.getRepoId()))
                 .append("\">").append(csrf)
-                .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">저장소 삭제</button></form></section>");
-        AdminPages.render(layout, request, response, PATH, TITLE + " - " + repo.getRepoId(), Layout.alert(true, error),
-                sb.toString());
+                .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">")
+                .append(AdminPages.t(request, "admin.repos.delete.submit")).append("</button></form></section>");
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE) + " - " + repo.getRepoId(),
+                Layout.alert(true, error), sb.toString());
     }
 }

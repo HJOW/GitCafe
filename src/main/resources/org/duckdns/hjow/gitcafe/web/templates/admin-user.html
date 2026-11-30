@@ -1,59 +1,59 @@
-<p class="gc-small"><a href="/admin/users">사용자 목록으로</a></p>
+<p class="gc-small"><a href="/admin/users">{{#admin.users.backToList}}</a></p>
 <section class="gc-card" id="profile">
   <h2 class="gc-title-line">{{userId}} {{{badges}}}</h2>
-  <p class="gc-muted gc-small">생성 {{createdAt}} · 마지막 수정 {{updatedAt}}</p>
+  <p class="gc-muted gc-small">{{#admin.users.createdAt}} {{createdAt}} · {{#admin.users.updatedAt}} {{updatedAt}}</p>
   {{{profileAlert}}}
   <form method="post" action="{{base}}/profile" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     {{{nicknameField}}}
     <label class="gc-field">
-      <span class="gc-label">이메일</span>
+      <span class="gc-label">{{#admin.users.field.email}}</span>
       <input type="text" name="email" value="{{email}}" maxlength="40" autocomplete="off"{{{emailRequired}}}>
       <span class="gc-help">{{emailHelp}}</span>
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">정보 저장</button>
+      <button type="submit" class="gc-button">{{#admin.users.profile.submit}}</button>
     </div>
   </form>
 </section>
 
 <section class="gc-card" id="password">
-  <h2>비밀번호 변경</h2>
-  <p class="gc-muted">현재 비밀번호를 몰라도 새 비밀번호로 바꿀 수 있습니다. 바꾸면 이 사용자가 로그인해 둔 웹 세션은 모두 로그아웃됩니다.</p>
+  <h2>{{#admin.users.password.title}}</h2>
+  <p class="gc-muted">{{#admin.users.password.help}}</p>
   {{{passwordAlert}}}
   <form method="post" action="{{base}}/password" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <label class="gc-field">
-      <span class="gc-label">새 비밀번호</span>
+      <span class="gc-label">{{#admin.users.field.newPassword}}</span>
       <input type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-      <span class="gc-help">8자 이상 128자 이하</span>
+      <span class="gc-help">{{#admin.users.help.newPassword}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">새 비밀번호 확인</span>
+      <span class="gc-label">{{#admin.users.field.newPasswordConfirm}}</span>
       <input type="password" name="newPasswordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">비밀번호 변경</button>
+      <button type="submit" class="gc-button">{{#admin.users.password.submit}}</button>
     </div>
   </form>
 </section>
 
 <section class="gc-card" id="token">
-  <h2>Git 토큰</h2>
+  <h2>{{#admin.users.token.title}}</h2>
   {{{tokenSection}}}
 </section>
 
 <section class="gc-card" id="lock">
-  <h2>잠금</h2>
+  <h2>{{#admin.users.lock.title}}</h2>
   {{{lockSection}}}
 </section>
 
 <section class="gc-card" id="repos">
-  <h2>소유 저장소</h2>
+  <h2>{{#admin.users.repos.title}}</h2>
   {{{repoSection}}}
 </section>
 
 <section class="gc-card gc-danger-zone" id="delete">
-  <h2>사용자 삭제</h2>
+  <h2>{{#admin.users.delete.title}}</h2>
   {{{deleteSection}}}
 </section>

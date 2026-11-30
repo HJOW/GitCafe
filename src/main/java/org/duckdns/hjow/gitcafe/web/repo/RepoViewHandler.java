@@ -24,6 +24,7 @@ import org.duckdns.hjow.gitcafe.http.UrlCodec;
 import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Sizes;
 import org.duckdns.hjow.gitcafe.web.Layout;
+import org.duckdns.hjow.gitcafe.web.Web;
 import org.duckdns.hjow.gitcafe.web.view.Html;
 import org.duckdns.hjow.gitcafe.web.view.Markdown;
 import org.duckdns.hjow.gitcafe.web.view.Template;
@@ -53,6 +54,9 @@ public final class RepoViewHandler {
 
     /** README 로 인정하는 파일 이름. 이 이름이 없으면 대소문자만 다른 이름(readme.md 등)을 찾는다. */
     private static final String README = "README.md";
+
+    /** 파일을 찾을 수 없을 때의 안내 문구 키. */
+    private static final String FILE_NOT_FOUND = "repo.error.fileNotFound";
 
     /** 이미지 원본으로 내려보내는 최대 크기. (10MB) */
     private static final int MAX_RAW_BYTES = 10 * 1024 * 1024;
@@ -110,13 +114,13 @@ public final class RepoViewHandler {
         try (Repository git = storage().open(repo.getRepoId())) {
             Head head = RepoBrowser.resolveHead(git);
             if (head == null) {
-                body.append(emptyRepoHtml(repo, cloneUrl));
-                body.append(cloneHtml(cloneUrl));
+                body.append(emptyRepoHtml(request, repo, cloneUrl));
+                body.append(cloneHtml(request, cloneUrl));
             } else {
                 List<TreeItem> items = RepoBrowser.list(git, head, "");
-                body.append("<section class=\"gc-card gc-files\">").append(headHtml(head))
-                        .append(listingHtml(repo, "", items)).append("</section>");
-                body.append(cloneHtml(cloneUrl));
+                body.append("<section class=\"gc-card gc-files\">").append(headHtml(request, head))
+                        .append(listingHtml(request, repo, "", items)).append("</section>");
+                body.append(cloneHtml(request, cloneUrl));
                 body.append(readmeHtml(git, head, repo, items));
             }
         }
@@ -148,10 +152,10 @@ public final class RepoViewHandler {
             }
             List<TreeItem> items = type == EntryType.DIRECTORY ? RepoBrowser.list(git, head, path) : null;
             if (items == null) {
-                throw new HttpException(HttpStatus.NOT_FOUND, "폴더를 찾을 수 없습니다.");
+                throw HttpException.localized(HttpStatus.NOT_FOUND, "repo.error.folderNotFound");
             }
-            body = "<section class=\"gc-card gc-files\">" + headHtml(head) + RepoPages.breadcrumb(repo, path)
-                    + listingHtml(repo, path, items) + "</section>";
+            body = "<section class=\"gc-card gc-files\">" + headHtml(request, head)
+                    + RepoPages.breadcrumb(request, repo, path) + listingHtml(request, repo, path, items) + "</section>";
         }
         send(request, response, loaded, body);
     }
@@ -181,10 +185,10 @@ public final class RepoViewHandler {
             }
             FileContent file = RepoBrowser.read(git, head, path, RepoBrowser.MAX_VIEW_BYTES);
             if (file == null) {
-                throw new HttpException(HttpStatus.NOT_FOUND, "파일을 찾을 수 없습니다.");
+                throw HttpException.localized(HttpStatus.NOT_FOUND, FILE_NOT_FOUND);
             }
-            body = "<section class=\"gc-card gc-files\">" + headHtml(head) + RepoPages.breadcrumb(repo, path)
-                    + fileHtml(file) + "</section>";
+            body = "<section class=\"gc-card gc-files\">" + headHtml(request, head)
+                    + RepoPages.breadcrumb(request, repo, path) + fileHtml(request, file) + "</section>";
         }
         send(request, response, loaded, body);
     }
@@ -201,13 +205,13 @@ public final class RepoViewHandler {
         String path = request.getPathVariable("path");
         String contentType = path == null ? null : RAW_TYPES.get(extensionOf(path));
         if (contentType == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, "이미지 파일만 원본으로 볼 수 있습니다.");
+            throw HttpException.localized(HttpStatus.NOT_FOUND, "repo.error.rawImageOnly");
         }
         try (Repository git = storage().open(loaded.getRepo().getRepoId())) {
             Head head = requireHead(git);
             FileContent file = RepoBrowser.read(git, head, path, MAX_RAW_BYTES);
             if (file == null || file.getType() != EntryType.FILE || file.isTooLarge()) {
-                throw new HttpException(HttpStatus.NOT_FOUND, "파일을 찾을 수 없습니다.");
+                throw HttpException.localized(HttpStatus.NOT_FOUND, FILE_NOT_FOUND);
             }
             response.send(contentType, file.getBytes());
         }
@@ -227,7 +231,7 @@ public final class RepoViewHandler {
         RepoInfo repo = loaded.getRepo();
         String settings = loaded.getRole().isOwner()
                 ? "<a class=\"gc-button gc-button-small gc-button-secondary\" href=\""
-                        + RepoPages.settingsUrl(repo, "users") + "\">설정</a>"
+                        + RepoPages.settingsUrl(repo, "users") + "\">" + RepoPages.t(request, "repo.view.settings") + "</a>"
                 : "";
         String description = repo.getDescription().isEmpty() ? ""
                 : "<p class=\"gc-repo-desc\">" + Html.escape(repo.getDescription()) + "</p>";
@@ -236,10 +240,10 @@ public final class RepoViewHandler {
                 "name", repo.getName(),
                 "owner", repo.getOwnerNickname(),
                 "repoId", repo.getRepoId(),
-                "role", loaded.getRole().getLabel(),
+                "role", Web.label(request, loaded.getRole()),
                 "settingsButton", settings,
                 "description", description,
-                "body", bodyHtml));
+                "body", bodyHtml), Web.lang(request));
         response.sendHtml(layout.page(request, repo.getDisplayName(), content));
     }
 
@@ -262,7 +266,7 @@ public final class RepoViewHandler {
     private static Head requireHead(Repository git) throws Exception {
         Head head = RepoBrowser.resolveHead(git);
         if (head == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, "아직 커밋이 없는 저장소입니다.");
+            throw HttpException.localized(HttpStatus.NOT_FOUND, "repo.error.noCommits");
         }
         return head;
     }
@@ -270,11 +274,13 @@ public final class RepoViewHandler {
     /**
      * 브랜치와 최신 커밋 정보 HTML 을 만든다.
      *
-     * @param head 보여줄 커밋
+     * @param request 요청 (화면 언어)
+     * @param head    보여줄 커밋
      * @return 커밋 정보 HTML
      */
-    private static String headHtml(Head head) {
-        return "<div class=\"gc-files-head\"><span class=\"gc-branch\">브랜치 <strong>" + Html.escape(head.getBranch())
+    private static String headHtml(HttpRequest request, Head head) {
+        return "<div class=\"gc-files-head\"><span class=\"gc-branch\">" + RepoPages.t(request, "repo.view.branch")
+                + " <strong>" + Html.escape(head.getBranch())
                 + "</strong></span><span class=\"gc-commit\"><code>" + Html.escape(head.getShortId()) + "</code> "
                 + Html.escape(head.getShortMessage()) + " <span class=\"gc-muted\">· " + Html.escape(head.getAuthorName())
                 + " · " + Html.escape(Dates.format(head.getWhen())) + "</span></span></div>";
@@ -283,19 +289,20 @@ public final class RepoViewHandler {
     /**
      * 폴더 안의 항목 목록 표를 만든다. 하위 폴더이면 맨 위에 상위 폴더로 가는 줄을 넣는다.
      *
-     * @param repo  저장소
-     * @param path  폴더 경로 (최상위는 빈 문자열)
-     * @param items 항목 목록
+     * @param request 요청 (화면 언어)
+     * @param repo    저장소
+     * @param path    폴더 경로 (최상위는 빈 문자열)
+     * @param items   항목 목록
      * @return 목록 HTML
      */
-    private static String listingHtml(RepoInfo repo, String path, List<TreeItem> items) {
+    private static String listingHtml(HttpRequest request, RepoInfo repo, String path, List<TreeItem> items) {
         StringBuilder sb = new StringBuilder(2048);
         sb.append("<table class=\"gc-tree\"><tbody>");
         if (!path.isEmpty()) {
             int slash = path.lastIndexOf('/');
             String parent = slash < 0 ? "" : path.substring(0, slash);
             sb.append("<tr><td class=\"gc-tree-icon\"></td><td><a href=\"").append(RepoPages.treeUrl(repo, parent))
-                    .append("\" title=\"상위 폴더\">..</a></td></tr>");
+                    .append("\" title=\"").append(RepoPages.t(request, "repo.tree.parent")).append("\">..</a></td></tr>");
         }
         for (TreeItem item : items) {
             sb.append("<tr><td class=\"gc-tree-icon\">")
@@ -306,20 +313,23 @@ public final class RepoViewHandler {
                             .append(Html.escape(item.getName())).append("</a>");
                     break;
                 case SUBMODULE:
-                    sb.append(Html.escape(item.getName())).append(" <span class=\"gc-muted\">(서브모듈)</span>");
+                    sb.append(Html.escape(item.getName())).append(" <span class=\"gc-muted\">")
+                            .append(RepoPages.t(request, "repo.tree.submodule")).append("</span>");
                     break;
                 default:
                     sb.append("<a href=\"").append(RepoPages.blobUrl(repo, item.getPath())).append("\">")
                             .append(Html.escape(item.getName())).append("</a>");
                     if (item.getType() == EntryType.SYMLINK) {
-                        sb.append(" <span class=\"gc-muted\">(링크)</span>");
+                        sb.append(" <span class=\"gc-muted\">").append(RepoPages.t(request, "repo.tree.symlink"))
+                                .append("</span>");
                     }
                     break;
             }
             sb.append("</td></tr>");
         }
         if (items.isEmpty()) {
-            sb.append("<tr><td></td><td class=\"gc-muted\">빈 폴더입니다.</td></tr>");
+            sb.append("<tr><td></td><td class=\"gc-muted\">").append(RepoPages.t(request, "repo.tree.emptyFolder"))
+                    .append("</td></tr>");
         }
         sb.append("</tbody></table>");
         return sb.toString();
@@ -328,27 +338,28 @@ public final class RepoViewHandler {
     /**
      * 파일 내용 영역 HTML 을 만든다. 텍스트는 줄 번호와 함께 보여주고, 바이너리나 큰 파일은 안내 문구를 보여준다.
      *
-     * @param file 파일 내용
+     * @param request 요청 (화면 언어)
+     * @param file    파일 내용
      * @return 파일 내용 HTML
      */
-    private static String fileHtml(FileContent file) {
+    private static String fileHtml(HttpRequest request, FileContent file) {
         StringBuilder sb = new StringBuilder((int) Math.min(file.getSize() * 2 + 512, 4 * 1024 * 1024));
         sb.append("<div class=\"gc-file-meta gc-muted\">").append(Html.escape(Sizes.format(file.getSize())));
         if (file.getType() == EntryType.SYMLINK) {
-            sb.append(" · 심볼릭 링크");
+            sb.append(" · ").append(RepoPages.t(request, "repo.file.symlink"));
         }
         sb.append("</div>");
         if (file.isTooLarge()) {
-            sb.append("<p class=\"gc-file-notice\">파일이 너무 커서(1MB 초과) 내용을 보여주지 않습니다. 내용은 git clone 으로 받아서 보세요.</p>");
+            sb.append("<p class=\"gc-file-notice\">").append(RepoPages.t(request, "repo.file.tooLarge")).append("</p>");
             return sb.toString();
         }
         if (file.isBinary()) {
-            sb.append("<p class=\"gc-file-notice\">바이너리 파일이라 내용을 보여주지 않습니다.</p>");
+            sb.append("<p class=\"gc-file-notice\">").append(RepoPages.t(request, "repo.file.binary")).append("</p>");
             return sb.toString();
         }
         String text = RepoBrowser.decodeText(file.getBytes());
         if (text.isEmpty()) {
-            sb.append("<p class=\"gc-file-notice\">빈 파일입니다.</p>");
+            sb.append("<p class=\"gc-file-notice\">").append(RepoPages.t(request, "repo.file.empty")).append("</p>");
             return sb.toString();
         }
         String[] lines = text.split("\n", -1);
@@ -371,19 +382,22 @@ public final class RepoViewHandler {
     /**
      * 빈 저장소 안내 HTML 을 만든다. 첫 커밋을 올리는 방법을 보여준다.
      *
+     * @param request  요청 (화면 언어)
      * @param repo     저장소
      * @param cloneUrl clone 주소
      * @return 안내 HTML
      */
-    private static String emptyRepoHtml(RepoInfo repo, String cloneUrl) {
+    private static String emptyRepoHtml(HttpRequest request, RepoInfo repo, String cloneUrl) {
         String branch = RepoStorage.DEFAULT_BRANCH;
-        return "<section class=\"gc-card gc-files\"><p><strong>아직 커밋이 없습니다.</strong> "
-                + "아래 방법으로 첫 커밋을 올려 보세요.</p>"
-                + "<p class=\"gc-muted\">새로 시작하는 경우</p><pre class=\"gc-code\"><code>"
+        return "<section class=\"gc-card gc-files\"><p><strong>" + RepoPages.t(request, "repo.empty.title") + "</strong> "
+                + RepoPages.t(request, "repo.empty.hint") + "</p>"
+                + "<p class=\"gc-muted\">" + RepoPages.t(request, "repo.empty.newProject") + "</p><pre class=\"gc-code\"><code>"
                 + Html.escape("git clone " + cloneUrl + "\ncd " + repo.getRepoId()
-                        + "\n(파일을 추가한 뒤)\ngit add .\ngit commit -m \"첫 커밋\"\ngit push -u origin " + branch)
+                        + "\n" + Web.t(request, "repo.empty.addFiles") + "\ngit add .\ngit commit -m \""
+                        + Web.t(request, "repo.empty.firstCommit") + "\"\ngit push -u origin " + branch)
                 + "</code></pre>"
-                + "<p class=\"gc-muted\">이미 있는 프로젝트를 올리는 경우 (프로젝트 폴더에서)</p><pre class=\"gc-code\"><code>"
+                + "<p class=\"gc-muted\">" + RepoPages.t(request, "repo.empty.existingProject")
+                + "</p><pre class=\"gc-code\"><code>"
                 + Html.escape("git remote add origin " + cloneUrl + "\ngit push -u origin " + branch)
                 + "</code></pre></section>";
     }
@@ -391,15 +405,19 @@ public final class RepoViewHandler {
     /**
      * clone 주소 영역 HTML 을 만든다.
      *
+     * @param request  요청 (화면 언어)
      * @param cloneUrl clone 주소
      * @return clone 주소 HTML
      */
-    private static String cloneHtml(String cloneUrl) {
-        return "<section class=\"gc-card gc-clone\"><h2>Clone</h2><div class=\"gc-copyline\">"
+    private static String cloneHtml(HttpRequest request, String cloneUrl) {
+        String setupLink = "<a href=\"/me#git-setup\">" + RepoPages.t(request, "repo.clone.setupLink") + "</a>";
+        return "<section class=\"gc-card gc-clone\"><h2>" + RepoPages.t(request, "repo.clone.title")
+                + "</h2><div class=\"gc-copyline\">"
                 + "<code class=\"gc-clone-url\" id=\"gc-clone-url\">" + Html.escape(cloneUrl) + "</code>"
-                + "<button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\" data-copy=\"gc-clone-url\">복사</button>"
-                + "</div><p class=\"gc-help\">이 주소로 <code>git clone</code> 할 수 있습니다. 처음이라면 "
-                + "<a href=\"/me#git-setup\">정보수정 화면의 Git 설정 방법</a>을 먼저 따라 하세요.</p></section>";
+                + "<button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\" data-copy=\"gc-clone-url\">"
+                + RepoPages.t(request, "repo.clone.copy") + "</button>"
+                + "</div><p class=\"gc-help\">" + RepoPages.tHtml(request, "repo.clone.help", "<code>git clone</code>", setupLink)
+                + "</p></section>";
     }
 
     /**

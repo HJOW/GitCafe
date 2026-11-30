@@ -14,6 +14,7 @@ import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.db.UserDao;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpResponse;
+import org.duckdns.hjow.gitcafe.i18n.Lang;
 import org.duckdns.hjow.gitcafe.log.LogType;
 import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Validators;
@@ -35,6 +36,8 @@ import org.duckdns.hjow.gitcafe.web.view.Values;
  * </ul>
  *
  * <p>화면 아래쪽에는 사용자 값(닉네임, 이메일, ID, 토큰, 서버 주소)을 채운 git 설정 명령을 셸별로 보여준다. ({@link GitSetupGuide})</p>
+ *
+ * <p>화면 문구는 account 문구 묶음(account_ko.properties, account_en.properties)의 account.* 키로 찾는다. 로그 문구는 한국어 그대로 남긴다.</p>
  */
 public final class ProfileHandler {
 
@@ -91,10 +94,10 @@ public final class ProfileHandler {
         if (error == null) {
             error = db.execute(conn -> {
                 if (UserDao.existsNickname(conn, nickname, user.getUserNo())) {
-                    return "이미 다른 사용자가 쓰고 있는 닉네임입니다.";
+                    return Web.t(request, "account.error.nicknameTaken");
                 }
                 if (email != null && UserDao.existsEmail(conn, email, user.getUserNo())) {
-                    return "이미 다른 사용자가 쓰고 있는 이메일입니다.";
+                    return Web.t(request, "account.error.emailTaken");
                 }
                 return null;
             });
@@ -106,7 +109,7 @@ public final class ProfileHandler {
                 if (!Database.isUniqueViolation(e)) {
                     throw e;
                 }
-                error = "이미 다른 사용자가 쓰고 있는 닉네임 또는 이메일입니다.";
+                error = Web.t(request, "account.error.nicknameOrEmailTaken");
             }
         }
         if (error != null) {
@@ -115,7 +118,7 @@ public final class ProfileHandler {
         }
         context.getDbLogger().info(LogType.ADMIN, user.getUserId(), request.getRemoteAddress(),
                 "정보수정: 닉네임과 이메일을 저장했습니다.");
-        Web.flash(request, false, "정보를 저장했습니다.");
+        Web.flash(request, false, Web.t(request, "account.flash.profileSaved"));
         response.redirect("/me");
     }
 
@@ -137,15 +140,15 @@ public final class ProfileHandler {
         LoginGuard guard = context.getLoginGuard();
         String error = null;
         if (guard.blockedUntil(user.getUserId(), ip) > 0) {
-            error = "비밀번호를 여러 번 잘못 입력해 잠시 차단되었습니다. 잠시 후 다시 시도해 주세요.";
+            error = Web.t(request, "account.error.passwordBlocked");
         } else if (!PasswordHasher.verify(current, user.getPwHash(), user.getPwSalt(), user.getPwIterations())) {
             guard.recordFailure(user.getUserId(), ip);
             context.getDbLogger().warn(LogType.AUTH, user.getUserId(), ip, "비밀번호 변경 실패: 현재 비밀번호가 틀렸습니다.");
-            error = "현재 비밀번호가 올바르지 않습니다.";
+            error = Web.t(request, "account.error.currentPasswordWrong");
         } else {
             error = Web.t(request, Validators.checkPassword(newPassword));
             if (error == null && !newPassword.equals(confirm)) {
-                error = "새 비밀번호 확인이 일치하지 않습니다.";
+                error = Web.t(request, "account.error.newPasswordMismatch");
             }
         }
         if (error != null) {
@@ -157,9 +160,15 @@ public final class ProfileHandler {
         Session session = Web.session(request);
         int closed = context.getSessionManager().invalidateUser(user.getUserNo(), session == null ? null : session.getId());
         context.getDbLogger().info(LogType.ADMIN, user.getUserId(), ip, "정보수정: 비밀번호를 바꿨습니다.");
-        Web.flash(request, false, closed > 0
-                ? "비밀번호를 바꿨습니다. 다른 곳에서 로그인한 세션 " + closed + "개는 로그아웃되었습니다."
-                : "비밀번호를 바꿨습니다.");
+        String done;
+        if (closed > 1) {
+            done = Web.t(request, "account.flash.passwordChangedSessions", closed);
+        } else if (closed == 1) {
+            done = Web.t(request, "account.flash.passwordChangedSession", closed);
+        } else {
+            done = Web.t(request, "account.flash.passwordChanged");
+        }
+        Web.flash(request, false, done);
         response.redirect("/me");
     }
 
@@ -179,9 +188,7 @@ public final class ProfileHandler {
         }).booleanValue();
         context.getDbLogger().info(LogType.ADMIN, user.getUserId(), request.getRemoteAddress(),
                 reissue ? "토큰 재발급" : "토큰 발급");
-        Web.flash(request, false, reissue
-                ? "토큰을 재발급했습니다. 이전 토큰은 더 이상 쓸 수 없으니 git 설정도 새 토큰으로 바꿔 주세요."
-                : "토큰을 발급했습니다.");
+        Web.flash(request, false, Web.t(request, reissue ? "account.flash.tokenReissued" : "account.flash.tokenIssued"));
         response.redirect("/me#token");
     }
 
@@ -201,14 +208,14 @@ public final class ProfileHandler {
         TokenDao.TokenInfo token = context.getDatabase().execute(conn -> TokenDao.find(conn, user.getUserNo()));
         String nicknameField;
         if (user.isMaster()) {
-            nicknameField = "<div class=\"gc-field\"><span class=\"gc-label\">닉네임</span><span class=\"gc-readonly\">"
-                    + Html.escape(user.getNickname())
-                    + "</span><span class=\"gc-help\">마스터 관리자의 닉네임은 바꿀 수 없습니다.</span></div>";
+            nicknameField = "<div class=\"gc-field\"><span class=\"gc-label\">" + t(request, "account.info.nickname")
+                    + "</span><span class=\"gc-readonly\">" + Html.escape(user.getNickname())
+                    + "</span><span class=\"gc-help\">" + t(request, "account.info.nicknameMasterHelp") + "</span></div>";
         } else {
-            nicknameField = "<label class=\"gc-field\"><span class=\"gc-label\">닉네임</span>"
-                    + "<input type=\"text\" name=\"nickname\" value=\"" + Html.escape(nickname)
+            nicknameField = "<label class=\"gc-field\"><span class=\"gc-label\">" + t(request, "account.info.nickname")
+                    + "</span><input type=\"text\" name=\"nickname\" value=\"" + Html.escape(nickname)
                     + "\" required minlength=\"2\" maxlength=\"40\" autocomplete=\"nickname\">"
-                    + "<span class=\"gc-help\">2~40자. / 기호, 따옴표, 역슬래시, % 기호는 쓸 수 없습니다. MASTER 는 쓸 수 없습니다.</span></label>";
+                    + "<span class=\"gc-help\">" + t(request, "account.info.nicknameHelp") + "</span></label>";
         }
         String content = Template.load(TEMPLATE).render(Values.of(
                 "alert", alertHtml,
@@ -217,12 +224,10 @@ public final class ProfileHandler {
                 "nicknameField", nicknameField,
                 "email", email == null ? "" : email,
                 "emailRequired", user.isMaster() ? "" : " required",
-                "emailHelp", user.isMaster()
-                        ? "4~40자, @ 기호 하나. 마스터 관리자는 비워 둘 수 있습니다."
-                        : "4~40자, @ 기호 하나. 다른 사용자와 같은 이메일은 쓸 수 없습니다.",
+                "emailHelp", Web.t(request, user.isMaster() ? "account.info.emailHelpMaster" : "account.info.emailHelp"),
                 "tokenSection", tokenSection(request, token),
-                "guideSection", guideSection(request, user, token)));
-        response.sendHtml(layout.page(request, "정보수정", content));
+                "guideSection", guideSection(request, user, token)), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "account.title"), content));
     }
 
     /**
@@ -235,21 +240,23 @@ public final class ProfileHandler {
     private static String tokenSection(HttpRequest request, TokenDao.TokenInfo token) {
         StringBuilder sb = new StringBuilder(512);
         if (token == null) {
-            sb.append("<p>발급된 토큰이 없습니다. git 을 쓰려면 토큰을 발급받으세요.</p>");
+            sb.append("<p>").append(t(request, "account.token.none")).append("</p>");
         } else {
             sb.append("<div class=\"gc-copyline\"><code class=\"gc-token\" id=\"gc-token\">")
                     .append(Html.escape(token.getToken()))
                     .append("</code><button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\""
-                            + " data-copy=\"gc-token\">복사</button></div>")
-                    .append("<p class=\"gc-muted gc-small\">발급 일시: ").append(Html.escape(Dates.format(token.getIssuedAt())))
+                            + " data-copy=\"gc-token\">").append(t(request, "account.action.copy")).append("</button></div>")
+                    .append("<p class=\"gc-muted gc-small\">")
+                    .append(Html.escape(Web.t(request, "account.token.issuedAt", Dates.format(token.getIssuedAt()))))
                     .append("</p>");
         }
         sb.append("<form method=\"post\" action=\"/me/token\" class=\"gc-inline-form\"");
         if (token != null) {
-            sb.append(" data-confirm=\"토큰을 재발급하면 지금 토큰은 바로 쓸 수 없게 됩니다. 계속할까요?\"");
+            sb.append(" data-confirm=\"").append(t(request, "account.token.reissueConfirm")).append('"');
         }
         sb.append('>').append(Layout.csrfInput(request))
-                .append("<button type=\"submit\" class=\"gc-button\">").append(token == null ? "토큰 발급" : "토큰 재발급")
+                .append("<button type=\"submit\" class=\"gc-button\">")
+                .append(t(request, token == null ? "account.token.issue" : "account.token.reissue"))
                 .append("</button></form>");
         return sb.toString();
     }
@@ -264,36 +271,73 @@ public final class ProfileHandler {
      */
     private String guideSection(HttpRequest request, User user, TokenDao.TokenInfo token) {
         String server = Web.baseUrl(request, context.getServerConfig().getPort());
+        Lang lang = Web.lang(request);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<p>아래 명령을 실행하면 이 서버(<code>").append(Html.escape(server))
-                .append("</code>)에 접속할 때 git 이 ID 와 토큰을 자동으로 씁니다. 사용하는 셸에 맞는 명령을 고르세요.</p>");
+        sb.append("<p>").append(withHtml(request, "account.guide.intro", code(server))).append("</p>");
         if (token == null) {
-            sb.append(Layout.alert(true, "아직 토큰이 없어 명령에 " + GitSetupGuide.TOKEN_PLACEHOLDER
-                    + " 가 들어 있습니다. 먼저 위에서 토큰을 발급받으세요."));
+            sb.append(Layout.alert(true, Web.t(request, "account.guide.noToken", GitSetupGuide.tokenPlaceholder(lang))));
         }
         if (user.getEmail() == null || user.getEmail().isEmpty()) {
-            sb.append(Layout.alert(true, "이메일이 등록되어 있지 않아 명령에 " + GitSetupGuide.EMAIL_PLACEHOLDER
-                    + " 가 들어 있습니다. 위의 '내 정보'에서 이메일을 등록하면 채워집니다."));
+            sb.append(Layout.alert(true, Web.t(request, "account.guide.noEmail", GitSetupGuide.emailPlaceholder(lang))));
         }
         for (GitSetupGuide.Shell shell : GitSetupGuide.Shell.values()) {
             String id = "gc-cmd-" + shell.name().toLowerCase(Locale.ROOT);
-            String commands = GitSetupGuide.commands(shell, server, user.getNickname(), user.getEmail(),
+            String commands = GitSetupGuide.commands(lang, shell, server, user.getNickname(), user.getEmail(),
                     user.getUserId(), token == null ? null : token.getToken(), null);
-            sb.append("<div class=\"gc-guide\"><div class=\"gc-guide-head\"><h3>").append(Html.escape(shell.getLabel()))
+            sb.append("<div class=\"gc-guide\"><div class=\"gc-guide-head\"><h3>").append(Html.escape(Web.label(request, shell)))
                     .append("</h3><button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\" data-copy=\"")
-                    .append(id).append("\">복사</button></div><pre class=\"gc-code\" id=\"").append(id)
+                    .append(id).append("\">").append(t(request, "account.action.copy"))
+                    .append("</button></div><pre class=\"gc-code\" id=\"").append(id)
                     .append("\" data-shell=\"").append(shell.name().toLowerCase(Locale.ROOT)).append("\"><code>")
                     .append(Html.escape(commands)).append("</code></pre></div>");
         }
         sb.append("<ul class=\"gc-notes\">")
-                .append("<li>마지막 줄의 <code>").append(Html.escape(GitSetupGuide.REPO_PLACEHOLDER))
-                .append("</code> 는 받을 저장소의 고유ID 로 바꿉니다. 저장소 페이지에 clone 주소가 있습니다.</li>")
-                .append("<li>세 번째 줄은 전에 등록한 GitCafe 용 설정을 지웁니다. 처음 실행할 때는 지울 것이 없어 오류 코드가 나오지만 무시해도 됩니다.</li>")
-                .append("<li>네 번째 줄은 다른 인증 도구(Windows 의 Git Credential Manager 등)가 이 서버 주소에 끼어들지 않게 합니다.</li>")
-                .append("<li>토큰을 재발급했다면 세 번째 줄부터 다시 실행합니다.</li>")
-                .append("<li>다른 방법: <code>git config --global credential.helper store</code> 를 실행한 뒤, 처음 clone 할 때 ")
-                .append("Username 에 ID, Password 에 토큰을 입력합니다.</li>")
+                .append("<li>").append(withHtml(request, "account.guide.noteRepo", code(GitSetupGuide.repoPlaceholder(lang))))
+                .append("</li>")
+                .append("<li>").append(t(request, "account.guide.noteUnset")).append("</li>")
+                .append("<li>").append(t(request, "account.guide.noteEmptyHelper")).append("</li>")
+                .append("<li>").append(t(request, "account.guide.noteReissue")).append("</li>")
+                .append("<li>").append(withHtml(request, "account.guide.noteStore",
+                        code("git config --global credential.helper store"))).append("</li>")
                 .append("</ul>");
         return sb.toString();
+    }
+
+    /**
+     * 화면 문구를 이 요청의 언어로 찾아 HTML 이스케이프한다.
+     *
+     * @param request 요청
+     * @param key     문구 키
+     * @return 이스케이프된 문구
+     */
+    private static String t(HttpRequest request, String key) {
+        return Html.escape(Web.t(request, key));
+    }
+
+    /**
+     * 자리 값에 HTML 조각이 들어가는 화면 문구를 만든다. 문구 자체는 이스케이프하고, {0}, {1} ... 자리에는 주어진 HTML 을 그대로 넣는다.
+     * 사용법: {@code withHtml(request, "account.guide.intro", code(server))}
+     *
+     * @param request  요청
+     * @param key      문구 키
+     * @param htmlArgs 자리에 넣을 HTML 조각 (이미 이스케이프해서 안전하게 만든 것)
+     * @return 완성된 HTML
+     */
+    private static String withHtml(HttpRequest request, String key, String... htmlArgs) {
+        String html = t(request, key);
+        for (int i = 0; i < htmlArgs.length; i++) {
+            html = html.replace("{" + i + "}", htmlArgs[i]);
+        }
+        return html;
+    }
+
+    /**
+     * 글자를 HTML 이스케이프해 code 요소로 감싼다.
+     *
+     * @param text 글자
+     * @return code 요소 HTML
+     */
+    private static String code(String text) {
+        return "<code>" + Html.escape(text) + "</code>";
     }
 }

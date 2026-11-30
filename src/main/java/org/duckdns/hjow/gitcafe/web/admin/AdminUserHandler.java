@@ -57,11 +57,23 @@ public final class AdminUserHandler {
     /** 사용자 관리 화면 템플릿. */
     private static final String DETAIL_TEMPLATE = "admin-user.html";
 
-    /** 화면 제목. */
-    private static final String TITLE = "사용자 관리";
+    /** 화면 제목의 문구 키. */
+    private static final String TITLE = "admin.users.title";
 
-    /** 사용자를 찾을 수 없을 때의 안내 문구. */
-    private static final String NOT_FOUND = "사용자를 찾을 수 없습니다.";
+    /** 사용자를 찾을 수 없을 때의 안내 문구 키. */
+    private static final String NOT_FOUND = "admin.users.notFound";
+
+    /** 다른 사용자가 이미 쓰고 있는 닉네임일 때의 안내 문구 키. */
+    private static final String NICKNAME_TAKEN = "admin.users.error.nicknameTaken";
+
+    /** 다른 사용자가 이미 쓰고 있는 이메일일 때의 안내 문구 키. */
+    private static final String EMAIL_TAKEN = "admin.users.error.emailTaken";
+
+    /** 마스터 관리자를 잠그려 할 때의 안내 문구 키. */
+    private static final String MASTER_NO_LOCK = "admin.users.masterNoLock";
+
+    /** 마스터 관리자를 삭제하려 할 때의 안내 문구 키. */
+    private static final String MASTER_NO_DELETE = "admin.users.masterNoDelete";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -116,19 +128,19 @@ public final class AdminUserHandler {
             error = Web.t(request, Validators.checkPassword(password));
         }
         if (error == null && !password.equals(Web.form(request, "passwordConfirm"))) {
-            error = "비밀번호 확인이 일치하지 않습니다.";
+            error = Web.t(request, "admin.users.error.passwordConfirm");
         }
         Database db = context.getDatabase();
         if (error == null) {
             error = db.execute(conn -> {
                 if (UserDao.findByUserId(conn, userId) != null) {
-                    return "이미 쓰이고 있는 ID 입니다. (대소문자만 다른 ID 도 쓸 수 없습니다)";
+                    return Web.t(request, "admin.users.error.idTaken");
                 }
                 if (UserDao.existsNickname(conn, nickname, 0)) {
-                    return "이미 다른 사용자가 쓰고 있는 닉네임입니다.";
+                    return Web.t(request, NICKNAME_TAKEN);
                 }
                 if (UserDao.existsEmail(conn, email, 0)) {
-                    return "이미 다른 사용자가 쓰고 있는 이메일입니다.";
+                    return Web.t(request, EMAIL_TAKEN);
                 }
                 return null;
             });
@@ -143,7 +155,7 @@ public final class AdminUserHandler {
                 if (!Database.isUniqueViolation(e)) {
                     throw e;
                 }
-                error = "이미 쓰이고 있는 ID, 닉네임 또는 이메일입니다.";
+                error = Web.t(request, "admin.users.error.duplicate");
             }
         }
         if (error != null) {
@@ -151,7 +163,7 @@ public final class AdminUserHandler {
             return;
         }
         AdminPages.log(context, request, "사용자 생성: " + userId + " (닉네임: " + nickname + ")");
-        Web.flash(request, false, "사용자 " + userId + " 을(를) 만들었습니다.");
+        Web.flash(request, false, Web.t(request, "admin.users.flash.created", userId));
         response.redirect(userUrl(userNo));
     }
 
@@ -190,10 +202,10 @@ public final class AdminUserHandler {
         if (error == null) {
             error = db.execute(conn -> {
                 if (UserDao.existsNickname(conn, nickname, target.getUserNo())) {
-                    return "이미 다른 사용자가 쓰고 있는 닉네임입니다.";
+                    return Web.t(request, NICKNAME_TAKEN);
                 }
                 if (email != null && UserDao.existsEmail(conn, email, target.getUserNo())) {
-                    return "이미 다른 사용자가 쓰고 있는 이메일입니다.";
+                    return Web.t(request, EMAIL_TAKEN);
                 }
                 return null;
             });
@@ -205,7 +217,7 @@ public final class AdminUserHandler {
                 if (!Database.isUniqueViolation(e)) {
                     throw e;
                 }
-                error = "이미 다른 사용자가 쓰고 있는 닉네임 또는 이메일입니다.";
+                error = Web.t(request, "admin.users.error.profileDuplicate");
             }
         }
         if (error != null) {
@@ -214,7 +226,7 @@ public final class AdminUserHandler {
         }
         AdminPages.log(context, request, "사용자 정보 수정: " + target.getUserId() + " (닉네임: " + nickname
                 + ", 이메일: " + (email == null ? "없음" : email) + ")");
-        Web.flash(request, false, "사용자 정보를 저장했습니다.");
+        Web.flash(request, false, Web.t(request, "admin.users.flash.profileSaved"));
         response.redirect(userUrl(target.getUserNo()));
     }
 
@@ -232,7 +244,7 @@ public final class AdminUserHandler {
         String newPassword = Web.form(request, "newPassword");
         String error = Web.t(request, Validators.checkPassword(newPassword));
         if (error == null && !newPassword.equals(Web.form(request, "newPasswordConfirm"))) {
-            error = "새 비밀번호 확인이 일치하지 않습니다.";
+            error = Web.t(request, "admin.users.error.newPasswordConfirm");
         }
         if (error != null) {
             renderDetail(request, response, target, null, error, target.getNickname(), target.getEmail());
@@ -244,8 +256,8 @@ public final class AdminUserHandler {
         String keep = target.getUserNo() == admin.getUserNo() && session != null ? session.getId() : null;
         int closed = context.getSessionManager().invalidateUser(target.getUserNo(), keep);
         AdminPages.log(context, request, "사용자 비밀번호 변경: " + target.getUserId());
-        Web.flash(request, false, "비밀번호를 바꿨습니다."
-                + (closed > 0 ? " 로그인 중이던 세션 " + closed + "개를 로그아웃시켰습니다." : ""));
+        Web.flash(request, false, Web.t(request, "admin.users.flash.passwordChanged")
+                + (closed > 0 ? " " + Web.t(request, "admin.users.flash.sessionsClosed", closed) : ""));
         response.redirect(userUrl(target.getUserNo()) + "#password");
     }
 
@@ -264,9 +276,9 @@ public final class AdminUserHandler {
                 .execute(conn -> Boolean.valueOf(TokenDao.revoke(conn, target.getUserNo()))).booleanValue();
         if (revoked) {
             AdminPages.log(context, request, "토큰 무효화: " + target.getUserId());
-            Web.flash(request, false, "토큰을 무효화했습니다. 이 사용자는 정보수정 화면에서 토큰을 다시 발급받아야 git 을 쓸 수 있습니다.");
+            Web.flash(request, false, Web.t(request, "admin.users.flash.tokenRevoked"));
         } else {
-            Web.flash(request, true, "발급된 토큰이 없습니다.");
+            Web.flash(request, true, Web.t(request, "admin.users.flash.noToken"));
         }
         response.redirect(userUrl(target.getUserNo()) + "#token");
     }
@@ -304,7 +316,7 @@ public final class AdminUserHandler {
         AdminPages.requireMaster(request);
         final User target = loadUser(request);
         if (target.isMaster()) {
-            Web.flash(request, true, "마스터 관리자는 삭제할 수 없습니다.");
+            Web.flash(request, true, Web.t(request, MASTER_NO_DELETE));
             response.redirect(userUrl(target.getUserNo()));
             return;
         }
@@ -322,16 +334,16 @@ public final class AdminUserHandler {
             }
         }
         if (owned > 0) {
-            Web.flash(request, true, ownedRepoMessage(owned));
+            Web.flash(request, true, ownedRepoMessage(request, owned));
             response.redirect(userUrl(target.getUserNo()) + "#delete");
             return;
         }
         context.getSessionManager().invalidateUser(target.getUserNo(), null);
         if (deleted) {
             AdminPages.log(context, request, "사용자 삭제: " + target.getUserId() + " (닉네임: " + target.getNickname() + ")");
-            Web.flash(request, false, "사용자 " + target.getUserId() + " 을(를) 삭제했습니다.");
+            Web.flash(request, false, Web.t(request, "admin.users.flash.deleted", target.getUserId()));
         } else {
-            Web.flash(request, true, "이미 삭제된 사용자입니다.");
+            Web.flash(request, true, Web.t(request, "admin.users.flash.alreadyDeleted"));
         }
         response.redirect(PATH);
     }
@@ -348,7 +360,7 @@ public final class AdminUserHandler {
         AdminPages.requireMaster(request);
         final User target = loadUser(request);
         if (target.isMaster()) {
-            Web.flash(request, true, "마스터 관리자는 잠글 수 없습니다.");
+            Web.flash(request, true, Web.t(request, MASTER_NO_LOCK));
             response.redirect(userUrl(target.getUserNo()) + "#lock");
             return;
         }
@@ -356,10 +368,10 @@ public final class AdminUserHandler {
         if (locked) {
             context.getSessionManager().invalidateUser(target.getUserNo(), null);
             AdminPages.log(context, request, "사용자 잠금: " + target.getUserId());
-            Web.flash(request, false, "사용자를 잠갔습니다. 웹 로그인과 git 접근이 모두 막히고, 로그인 중이던 세션은 끊겼습니다.");
+            Web.flash(request, false, Web.t(request, "admin.users.flash.locked"));
         } else {
             AdminPages.log(context, request, "사용자 잠금 해제: " + target.getUserId());
-            Web.flash(request, false, "사용자의 잠금을 풀었습니다.");
+            Web.flash(request, false, Web.t(request, "admin.users.flash.unlocked"));
         }
         response.redirect(userUrl(target.getUserNo()) + "#lock");
     }
@@ -375,7 +387,7 @@ public final class AdminUserHandler {
         final long userNo = AdminPages.parseNumber(request.getPathVariable("userNo"), NOT_FOUND);
         User user = context.getDatabase().execute(conn -> UserDao.findByNo(conn, userNo));
         if (user == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, NOT_FOUND);
         }
         return user;
     }
@@ -393,11 +405,12 @@ public final class AdminUserHandler {
     /**
      * 소유한 저장소 때문에 지울 수 없을 때의 안내 문구를 만든다.
      *
-     * @param owned 소유한 저장소 수
-     * @return 안내 문구
+     * @param request 요청 (문구 언어)
+     * @param owned   소유한 저장소 수
+     * @return 안내 문구 (이스케이프 전)
      */
-    private static String ownedRepoMessage(int owned) {
-        return "이 사용자가 소유한 저장소가 " + owned + "개 있어 삭제할 수 없습니다. 관리 > 저장소 관리에서 소유자를 먼저 바꿔 주세요.";
+    private static String ownedRepoMessage(HttpRequest request, int owned) {
+        return Web.t(request, "admin.users.ownedRepos", owned);
     }
 
     /**
@@ -418,30 +431,37 @@ public final class AdminUserHandler {
         Set<Long> withToken = db.execute(TokenDao::listUserNos);
         Map<Long, Integer> owned = db.execute(RepoDao::countOwnedByAll);
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("<table class=\"gc-table\"><thead><tr><th>ID</th><th>닉네임</th><th>이메일</th><th>상태</th>")
-                .append("<th>토큰</th><th class=\"gc-col-num\">소유 저장소</th><th class=\"gc-col-date\">생성 일시</th></tr></thead><tbody>");
+        sb.append("<table class=\"gc-table\"><thead><tr><th>").append(AdminPages.t(request, "admin.users.col.userId"))
+                .append("</th><th>").append(AdminPages.t(request, "admin.users.col.nickname"))
+                .append("</th><th>").append(AdminPages.t(request, "admin.users.col.email"))
+                .append("</th><th>").append(AdminPages.t(request, "admin.users.col.status"))
+                .append("</th><th>").append(AdminPages.t(request, "admin.users.col.token"))
+                .append("</th><th class=\"gc-col-num\">").append(AdminPages.t(request, "admin.users.col.repos"))
+                .append("</th><th class=\"gc-col-date\">").append(AdminPages.t(request, "admin.users.col.created"))
+                .append("</th></tr></thead><tbody>");
         for (User user : users) {
             Integer repoCount = owned.get(Long.valueOf(user.getUserNo()));
             sb.append("<tr><td><a href=\"").append(userUrl(user.getUserNo())).append("\">").append(Html.escape(user.getUserId()))
                     .append("</a></td><td>").append(Html.escape(user.getNickname())).append("</td><td>")
                     .append(Html.escape(user.getEmail() == null ? "" : user.getEmail())).append("</td><td>")
-                    .append(statusBadges(user)).append("</td><td>")
+                    .append(statusBadges(request, user)).append("</td><td>")
                     .append(withToken.contains(Long.valueOf(user.getUserNo()))
-                            ? AdminPages.badge("발급됨", "ok") : AdminPages.badge("없음", "muted"))
+                            ? AdminPages.badge(Web.t(request, "admin.users.token.issued"), "ok")
+                            : AdminPages.badge(Web.t(request, "admin.users.token.none"), "muted"))
                     .append("</td><td class=\"gc-col-num\">").append(repoCount == null ? 0 : repoCount.intValue())
                     .append("</td><td class=\"gc-col-date\">").append(Html.escape(Dates.format(user.getCreatedAt())))
                     .append("</td></tr>");
         }
         sb.append("</tbody></table>");
         String content = Template.load(LIST_TEMPLATE).render(Values.of(
-                "count", String.valueOf(users.size()),
+                "count", Web.t(request, "admin.users.count", users.size()),
                 "table", sb.toString(),
                 "formAlert", Layout.alert(true, error),
                 "csrf", Web.csrfToken(request),
                 "userId", userId,
                 "nickname", nickname,
-                "email", email));
-        AdminPages.render(layout, request, response, PATH, TITLE, "", content);
+                "email", email), Web.lang(request));
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", content);
     }
 
     /**
@@ -466,44 +486,48 @@ public final class AdminUserHandler {
 
         String nicknameField;
         if (target.isMaster()) {
-            nicknameField = "<div class=\"gc-field\"><span class=\"gc-label\">닉네임</span><span class=\"gc-readonly\">"
-                    + Html.escape(target.getNickname())
-                    + "</span><span class=\"gc-help\">마스터 관리자의 닉네임은 바꿀 수 없습니다.</span></div>";
+            nicknameField = "<div class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.users.field.nickname")
+                    + "</span><span class=\"gc-readonly\">" + Html.escape(target.getNickname())
+                    + "</span><span class=\"gc-help\">" + AdminPages.t(request, "admin.users.help.nicknameMaster") + "</span></div>";
         } else {
-            nicknameField = "<label class=\"gc-field\"><span class=\"gc-label\">닉네임</span>"
-                    + "<input type=\"text\" name=\"nickname\" value=\"" + Html.escape(nickname)
+            nicknameField = "<label class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.users.field.nickname")
+                    + "</span><input type=\"text\" name=\"nickname\" value=\"" + Html.escape(nickname)
                     + "\" required minlength=\"2\" maxlength=\"40\" autocomplete=\"off\">"
-                    + "<span class=\"gc-help\">2~40자. / 기호, 따옴표, 역슬래시, % 기호와 MASTER 는 쓸 수 없습니다.</span></label>";
+                    + "<span class=\"gc-help\">" + AdminPages.t(request, "admin.users.help.nickname") + "</span></label>";
         }
 
         StringBuilder tokenSection = new StringBuilder(512);
         if (token == null) {
-            tokenSection.append("<p>발급된 토큰이 없습니다. 이 사용자는 정보수정 화면에서 토큰을 발급받을 수 있습니다.</p>");
+            tokenSection.append("<p>").append(AdminPages.t(request, "admin.users.token.noneHelp")).append("</p>");
         } else {
-            tokenSection.append("<p>토큰이 발급되어 있습니다. (발급 일시: ").append(Html.escape(Dates.format(token.getIssuedAt())))
-                    .append(") 토큰 값은 사용자 본인만 정보수정 화면에서 볼 수 있습니다.</p>")
+            tokenSection.append("<p>")
+                    .append(AdminPages.t(request, "admin.users.token.issuedHelp", Dates.format(token.getIssuedAt())))
+                    .append("</p>")
                     .append("<form method=\"post\" action=\"").append(base).append("/token/revoke\" class=\"gc-inline-form\"")
-                    .append(" data-confirm=\"이 사용자의 토큰을 무효화할까요? git 접근이 바로 막힙니다.\">").append(csrf)
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">토큰 무효화</button></form>");
+                    .append(" data-confirm=\"").append(AdminPages.t(request, "admin.users.token.revokeConfirm")).append("\">")
+                    .append(csrf).append("<button type=\"submit\" class=\"gc-button gc-button-danger\">")
+                    .append(AdminPages.t(request, "admin.users.token.revoke")).append("</button></form>");
         }
 
         StringBuilder lockSection = new StringBuilder(512);
         if (target.isMaster()) {
-            lockSection.append("<p class=\"gc-muted\">마스터 관리자는 잠글 수 없습니다.</p>");
+            lockSection.append("<p class=\"gc-muted\">").append(AdminPages.t(request, MASTER_NO_LOCK)).append("</p>");
         } else if (target.isLocked()) {
-            lockSection.append("<p>잠긴 사용자입니다. 웹 로그인과 git 접근이 모두 막혀 있습니다.</p>")
+            lockSection.append("<p>").append(AdminPages.t(request, "admin.users.lock.lockedHelp")).append("</p>")
                     .append("<form method=\"post\" action=\"").append(base).append("/unlock\" class=\"gc-inline-form\">")
-                    .append(csrf).append("<button type=\"submit\" class=\"gc-button\">잠금 해제</button></form>");
+                    .append(csrf).append("<button type=\"submit\" class=\"gc-button\">")
+                    .append(AdminPages.t(request, "admin.users.lock.unlock")).append("</button></form>");
         } else {
-            lockSection.append("<p>잠그면 웹 로그인과 git 접근이 모두 막히고, 로그인 중이던 세션은 바로 끊깁니다.</p>")
+            lockSection.append("<p>").append(AdminPages.t(request, "admin.users.lock.help")).append("</p>")
                     .append("<form method=\"post\" action=\"").append(base).append("/lock\" class=\"gc-inline-form\"")
-                    .append(" data-confirm=\"이 사용자를 잠글까요?\">").append(csrf)
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">잠금</button></form>");
+                    .append(" data-confirm=\"").append(AdminPages.t(request, "admin.users.lock.confirm")).append("\">")
+                    .append(csrf).append("<button type=\"submit\" class=\"gc-button gc-button-danger\">")
+                    .append(AdminPages.t(request, "admin.users.lock.submit")).append("</button></form>");
         }
 
         StringBuilder repoSection = new StringBuilder(512);
         if (repos.isEmpty()) {
-            repoSection.append("<p class=\"gc-muted\">소유한 저장소가 없습니다.</p>");
+            repoSection.append("<p class=\"gc-muted\">").append(AdminPages.t(request, "admin.users.repos.empty")).append("</p>");
         } else {
             repoSection.append("<ul class=\"gc-plain-list\">");
             for (RepoInfo repo : repos) {
@@ -516,21 +540,22 @@ public final class AdminUserHandler {
 
         StringBuilder deleteSection = new StringBuilder(512);
         if (target.isMaster()) {
-            deleteSection.append("<p class=\"gc-muted\">마스터 관리자는 삭제할 수 없습니다.</p>");
+            deleteSection.append("<p class=\"gc-muted\">").append(AdminPages.t(request, MASTER_NO_DELETE)).append("</p>");
         } else if (!repos.isEmpty()) {
-            deleteSection.append("<p>").append(Html.escape(ownedRepoMessage(repos.size()))).append("</p>");
+            deleteSection.append("<p>").append(Html.escape(ownedRepoMessage(request, repos.size()))).append("</p>");
         } else {
-            deleteSection.append("<p>사용자를 삭제하면 토큰과 저장소 접근 권한이 함께 지워집니다. ")
-                    .append("작성한 게시글은 남고 작성자는 (삭제된 사용자)로 표시됩니다. <strong>되돌릴 수 없습니다.</strong></p>")
+            deleteSection.append("<p>").append(AdminPages.t(request, "admin.users.delete.help"))
+                    .append(" <strong>").append(AdminPages.t(request, "admin.irreversible")).append("</strong></p>")
                     .append("<form method=\"post\" action=\"").append(base).append("/delete\" class=\"gc-inline-form\" data-confirm=\"")
-                    .append(Html.escape("사용자 " + target.getUserId() + " 을(를) 삭제할까요? 되돌릴 수 없습니다."))
+                    .append(AdminPages.t(request, "admin.users.delete.confirm", target.getUserId()))
                     .append("\">").append(csrf)
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">사용자 삭제</button></form>");
+                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">")
+                    .append(AdminPages.t(request, "admin.users.delete.submit")).append("</button></form>");
         }
 
         String content = Template.load(DETAIL_TEMPLATE).render(Values.of(
                 "userId", target.getUserId(),
-                "badges", statusBadges(target),
+                "badges", statusBadges(request, target),
                 "createdAt", Dates.format(target.getCreatedAt()),
                 "updatedAt", Dates.format(target.getUpdatedAt()),
                 "profileAlert", Layout.alert(true, profileError),
@@ -540,26 +565,26 @@ public final class AdminUserHandler {
                 "nicknameField", nicknameField,
                 "email", email == null ? "" : email,
                 "emailRequired", target.isMaster() ? "" : " required",
-                "emailHelp", target.isMaster()
-                        ? "4~40자, @ 기호 하나. 마스터 관리자는 비워 둘 수 있습니다."
-                        : "4~40자, @ 기호 하나. 다른 사용자와 같은 이메일은 쓸 수 없습니다.",
+                "emailHelp", Web.t(request, target.isMaster() ? "admin.users.help.emailMaster" : "admin.users.help.email"),
                 "tokenSection", tokenSection.toString(),
                 "lockSection", lockSection.toString(),
                 "repoSection", repoSection.toString(),
-                "deleteSection", deleteSection.toString()));
-        AdminPages.render(layout, request, response, PATH, TITLE + " - " + target.getUserId(), "", content);
+                "deleteSection", deleteSection.toString()), Web.lang(request));
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE) + " - " + target.getUserId(), "", content);
     }
 
     /**
      * 사용자 상태(마스터, 잠김, 정상)를 꼬리표 HTML 로 만든다.
      *
-     * @param user 사용자
+     * @param request 요청 (꼬리표 문구 언어)
+     * @param user    사용자
      * @return 꼬리표 HTML
      */
-    private static String statusBadges(User user) {
+    private static String statusBadges(HttpRequest request, User user) {
         if (user.isMaster()) {
-            return AdminPages.badge("마스터", "ok");
+            return AdminPages.badge(Web.t(request, "admin.users.status.master"), "ok");
         }
-        return user.isLocked() ? AdminPages.badge("잠김", "danger") : AdminPages.badge("정상", "muted");
+        return user.isLocked() ? AdminPages.badge(Web.t(request, "admin.users.status.locked"), "danger")
+                : AdminPages.badge(Web.t(request, "admin.users.status.active"), "muted");
     }
 }

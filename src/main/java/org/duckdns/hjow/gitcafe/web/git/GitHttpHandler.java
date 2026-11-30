@@ -48,6 +48,9 @@ public final class GitHttpHandler implements HttpHandler {
     /** 쓰기 서비스 이름. */
     public static final String RECEIVE = "git-receive-pack";
 
+    /** 저장소를 찾을 수 없을 때 git 클라이언트에 보낼 안내 문구 키. */
+    private static final String REPO_NOT_FOUND = "git.repoNotFound";
+
     /** 저장소 고유ID 에 붙는 URL 접미어. */
     private static final String REPO_SUFFIX = ".git";
 
@@ -75,7 +78,7 @@ public final class GitHttpHandler implements HttpHandler {
         String name = request.getPathVariable("repo");
         String repoId = name.endsWith(REPO_SUFFIX) ? name.substring(0, name.length() - REPO_SUFFIX.length()) : null;
         if (!Validators.isValidRepoId(repoId)) {
-            throw new HttpException(HttpStatus.NOT_FOUND, "저장소를 찾을 수 없습니다.");
+            throw HttpException.localized(HttpStatus.NOT_FOUND, REPO_NOT_FOUND);
         }
         boolean advertise = !request.getMethod().equals("POST");
         String service = advertise ? requestedService(request) : request.getPathSegments().get(2);
@@ -92,21 +95,21 @@ public final class GitHttpHandler implements HttpHandler {
             try (Connection conn = context.getDatabase().getConnection()) {
                 repo = RepoDao.findByRepoId(conn, repoId);
                 if (repo == null) {
-                    throw new HttpException(HttpStatus.NOT_FOUND, "저장소를 찾을 수 없습니다.");
+                    throw HttpException.localized(HttpStatus.NOT_FOUND, REPO_NOT_FOUND);
                 }
                 if (!push && !UPLOAD.equals(service)) {
-                    throw new HttpException(HttpStatus.FORBIDDEN, "지원하지 않는 Git 서비스입니다.");
+                    throw HttpException.localized(HttpStatus.FORBIDDEN, "git.unsupportedService");
                 }
                 role = RepoAccess.roleOf(conn, repo, user);
             }
             String operation = service + (advertise ? " 광고" : "") + " (" + repo.getRepoId() + ")";
             if (!(push ? role.canPush() : role.canRead())) {
                 context.getDbLogger().warn(LogType.GIT, user.getUserId(), ip, "Git 요청 거부: " + operation);
-                throw new HttpException(HttpStatus.FORBIDDEN, "이 저장소에서 해당 Git 작업을 할 권한이 없습니다.");
+                throw HttpException.localized(HttpStatus.FORBIDDEN, "git.forbidden");
             }
             String mediaType = "application/x-" + service;
             if (!advertise && !(mediaType + "-request").equalsIgnoreCase(request.getContentType())) {
-                throw new HttpException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Git 요청 형식입니다.");
+                throw HttpException.localized(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "git.unsupportedContentType");
             }
             try (Repository repository = storage.open(repo.getRepoId())) {
                 if (advertise) {

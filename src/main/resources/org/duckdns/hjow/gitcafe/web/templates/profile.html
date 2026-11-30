@@ -1,55 +1,55 @@
-<h1>정보수정</h1>
+<h1>{{#account.title}}</h1>
 {{{alert}}}
 <section class="gc-card" id="profile">
-  <h2>내 정보</h2>
+  <h2>{{#account.info.heading}}</h2>
   <form method="post" action="/me/profile" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <div class="gc-field">
-      <span class="gc-label">ID</span>
+      <span class="gc-label">{{#account.info.userId}}</span>
       <span class="gc-readonly">{{userId}}</span>
     </div>
     {{{nicknameField}}}
     <label class="gc-field">
-      <span class="gc-label">이메일</span>
+      <span class="gc-label">{{#account.info.email}}</span>
       <input type="text" name="email" value="{{email}}" maxlength="40" autocomplete="email"{{{emailRequired}}}>
       <span class="gc-help">{{emailHelp}}</span>
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">정보 저장</button>
+      <button type="submit" class="gc-button">{{#account.info.submit}}</button>
     </div>
   </form>
 </section>
 
 <section class="gc-card" id="password">
-  <h2>비밀번호 변경</h2>
+  <h2>{{#account.password.heading}}</h2>
   <form method="post" action="/me/password" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <label class="gc-field">
-      <span class="gc-label">현재 비밀번호</span>
+      <span class="gc-label">{{#account.password.current}}</span>
       <input type="password" name="currentPassword" required maxlength="128" autocomplete="current-password">
     </label>
     <label class="gc-field">
-      <span class="gc-label">새 비밀번호</span>
+      <span class="gc-label">{{#account.password.new}}</span>
       <input type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-      <span class="gc-help">8자 이상 128자 이하. 바꾸면 다른 곳에서 로그인한 세션은 로그아웃됩니다.</span>
+      <span class="gc-help">{{#account.password.newHelp}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">새 비밀번호 확인</span>
+      <span class="gc-label">{{#account.password.confirm}}</span>
       <input type="password" name="newPasswordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">비밀번호 변경</button>
+      <button type="submit" class="gc-button">{{#account.password.submit}}</button>
     </div>
   </form>
 </section>
 
 <section class="gc-card" id="token">
-  <h2>Git 토큰</h2>
-  <p class="gc-muted">git clone, pull, push 를 할 때 비밀번호 대신 쓰는 값입니다. 웹 로그인 비밀번호로는 git 을 쓸 수 없습니다.</p>
+  <h2>{{#account.token.heading}}</h2>
+  <p class="gc-muted">{{#account.token.description}}</p>
   {{{tokenSection}}}
 </section>
 
 <section class="gc-card" id="git-setup">
-  <h2>Git 설정 방법</h2>
+  <h2>{{#account.guide.heading}}</h2>
   {{{guideSection}}}
 </section>

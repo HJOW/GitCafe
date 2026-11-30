@@ -51,7 +51,7 @@ final class AdminPages {
      * @param request    요청
      * @param response   응답
      * @param activePath 옆 메뉴에서 선택해 보여줄 주소 (예: /admin/users)
-     * @param title      화면 제목 (브라우저 탭과 제목 옆에 표시)
+     * @param title      화면 제목 (브라우저 탭과 제목 옆에 표시). 화면 언어로 바꾼 문구를 넘긴다. (이스케이프 전)
      * @param alertHtml  안내 상자 HTML. 없으면 빈 문자열.
      * @param bodyHtml   본문 HTML
      * @throws Exception 처리 중 오류가 난 경우
@@ -68,8 +68,8 @@ final class AdminPages {
                 "section", title,
                 "menu", menu.toString(),
                 "alert", alertHtml == null ? "" : alertHtml,
-                "body", bodyHtml));
-        response.sendHtml(layout.page(request, "관리 - " + title, content));
+                "body", bodyHtml), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "admin.pageTitle", title), content));
     }
 
     /**
@@ -87,21 +87,62 @@ final class AdminPages {
      * 주소의 번호 조각을 읽는다.
      *
      * @param text     번호 조각
-     * @param notFound 형식이 틀렸을 때 보여줄 안내 문구
+     * @param notFound 형식이 틀렸을 때 보여줄 안내 문구의 키
      * @return 번호
      * @throws HttpException 형식이 틀린 경우 (404)
      */
     static long parseNumber(String text, String notFound) {
         if (text == null || !text.matches(NUMBER_PATTERN)) {
-            throw new HttpException(HttpStatus.NOT_FOUND, notFound);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, notFound);
         }
         return Long.parseLong(text);
     }
 
     /**
-     * "예/아니오" 같은 표시용 작은 꼬리표 HTML 을 만든다.
+     * 화면 문구를 이 요청의 언어로 찾아 HTML 이스케이프한다. StringBuilder 로 HTML 을 만들 때 쓴다.
      *
-     * @param text  꼬리표 글자 (자동 이스케이프)
+     * @param request 요청
+     * @param key     문구 키 (예: "admin.users.title")
+     * @param args    문구의 {0}, {1} ... 자리에 넣을 값 (글자로 넣은 뒤 문구 전체와 함께 이스케이프된다)
+     * @return 이스케이프된 문구
+     */
+    static String t(HttpRequest request, String key, Object... args) {
+        return Html.escape(Web.t(request, key, args));
+    }
+
+    /**
+     * 화면 문구를 이 요청의 언어로 찾아 이스케이프한 뒤, {0}, {1} ... 자리에 HTML 조각을 그대로 넣는다.
+     * 문구 중간에 &lt;strong&gt;, &lt;code&gt; 같은 태그로 감싼 값을 넣을 때 쓴다.
+     *
+     * @param request  요청
+     * @param key      문구 키
+     * @param htmlArgs 자리에 넣을 HTML 조각 (이미 이스케이프한 것)
+     * @return 완성된 HTML
+     */
+    static String html(HttpRequest request, String key, String... htmlArgs) {
+        String pattern = Html.escape(Web.t(request, key));
+        StringBuilder sb = new StringBuilder(pattern.length() + 64);
+        int i = 0;
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+            if (c == '{' && i + 2 < pattern.length() && pattern.charAt(i + 2) == '}') {
+                int index = pattern.charAt(i + 1) - '0';
+                if (index >= 0 && index < htmlArgs.length) {
+                    sb.append(htmlArgs[index]);
+                    i += 3;
+                    continue;
+                }
+            }
+            sb.append(c);
+            i++;
+        }
+        return sb.toString();
+    }
+
+    /**
+     * "마스터", "잠김" 같은 표시용 작은 꼬리표 HTML 을 만든다.
+     *
+     * @param text  꼬리표 글자. 화면 언어로 바꾼 문구를 넘긴다. (자동 이스케이프)
      * @param style 꼬리표 종류 (ok, warn, danger, muted 중 하나)
      * @return 꼬리표 HTML
      */

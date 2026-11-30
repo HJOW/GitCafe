@@ -1,38 +1,38 @@
 <section class="gc-card">
-  <h2>사용자 목록 <span class="gc-muted gc-small">{{count}}명</span></h2>
+  <h2>{{#admin.users.listTitle}} <span class="gc-muted gc-small">{{count}}</span></h2>
   {{{table}}}
 </section>
 <section class="gc-card gc-medium" id="new-user">
-  <h2>사용자 생성</h2>
+  <h2>{{#admin.users.create.title}}</h2>
   {{{formAlert}}}
   <form method="post" action="/admin/users/new" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <label class="gc-field">
-      <span class="gc-label">ID</span>
+      <span class="gc-label">{{#admin.users.field.userId}}</span>
       <input type="text" name="userId" value="{{userId}}" required minlength="4" maxlength="40" pattern="[A-Za-z0-9_]+" autocomplete="off">
-      <span class="gc-help">영문, 숫자, 언더바(_)만 써서 4~40자. 다른 사용자와 겹칠 수 없고(대소문자 구분 없음) 나중에 바꿀 수 없습니다.</span>
+      <span class="gc-help">{{#admin.users.help.userId}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">닉네임</span>
+      <span class="gc-label">{{#admin.users.field.nickname}}</span>
       <input type="text" name="nickname" value="{{nickname}}" required minlength="2" maxlength="40" autocomplete="off">
-      <span class="gc-help">2~40자. / 기호, 따옴표, 역슬래시, % 기호와 MASTER 는 쓸 수 없습니다. 다른 사용자와 겹칠 수 없습니다.</span>
+      <span class="gc-help">{{#admin.users.help.nicknameNew}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">이메일</span>
+      <span class="gc-label">{{#admin.users.field.email}}</span>
       <input type="text" name="email" value="{{email}}" required minlength="4" maxlength="40" autocomplete="off">
-      <span class="gc-help">4~40자, @ 기호 하나. 다른 사용자와 같은 이메일은 쓸 수 없습니다.</span>
+      <span class="gc-help">{{#admin.users.help.email}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">비밀번호</span>
+      <span class="gc-label">{{#admin.users.field.password}}</span>
       <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
-      <span class="gc-help">8자 이상 128자 이하. 사용자에게 알려 주고, 로그인한 뒤 정보수정 화면에서 바꾸도록 안내하세요.</span>
+      <span class="gc-help">{{#admin.users.help.password}}</span>
     </label>
     <label class="gc-field">
-      <span class="gc-label">비밀번호 확인</span>
+      <span class="gc-label">{{#admin.users.field.passwordConfirm}}</span>
       <input type="password" name="passwordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
     </label>
     <div class="gc-actions">
-      <button type="submit" class="gc-button">사용자 생성</button>
+      <button type="submit" class="gc-button">{{#admin.users.create.submit}}</button>
     </div>
   </form>
 </section>

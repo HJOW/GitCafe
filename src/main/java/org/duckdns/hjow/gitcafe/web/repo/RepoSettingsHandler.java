@@ -105,9 +105,9 @@ public final class RepoSettingsHandler {
         Database db = context.getDatabase();
         String error;
         if (userId.isEmpty()) {
-            error = "추가할 사용자의 ID 를 입력해 주세요.";
+            error = Web.t(request, "repo.users.idRequired");
         } else if (type == null) {
-            error = "권한 종류를 골라 주세요.";
+            error = Web.t(request, "repo.users.typeRequired");
         } else {
             error = Web.t(request, db.execute(conn -> RepoPermissions.grant(conn, repo, userId, type)));
         }
@@ -116,7 +116,7 @@ public final class RepoSettingsHandler {
             return;
         }
         log(request, "저장소 권한 추가: " + repo.getRepoId() + " / " + userId + " / " + type.getLabel());
-        Web.flash(request, false, userId + " 사용자에게 " + type.getLabel() + " 권한을 주었습니다.");
+        Web.flash(request, false, Web.t(request, "repo.users.granted", userId, Web.label(request, type)));
         response.redirect(RepoPages.settingsUrl(repo, USERS));
     }
 
@@ -132,16 +132,16 @@ public final class RepoSettingsHandler {
         final long userNo = userNoParam(request);
         final PermType type = PermType.parse(Web.form(request, "permType"));
         if (type == null) {
-            throw new HttpException(HttpStatus.BAD_REQUEST, "권한 종류가 올바르지 않습니다.");
+            throw HttpException.localized(HttpStatus.BAD_REQUEST, "repo.users.badType");
         }
         boolean updated = context.getDatabase()
                 .execute(conn -> Boolean.valueOf(RepoPermDao.update(conn, repo.getRepoNo(), userNo, type))).booleanValue();
         String userId = userIdOf(userNo);
         if (updated) {
             log(request, "저장소 권한 변경: " + repo.getRepoId() + " / " + userId + " / " + type.getLabel());
-            Web.flash(request, false, userId + " 사용자의 권한을 " + type.getLabel() + "(으)로 바꿨습니다.");
+            Web.flash(request, false, Web.t(request, "repo.users.changed", userId, Web.label(request, type)));
         } else {
-            Web.flash(request, true, "목록에 없는 사용자입니다. 화면을 새로 고쳐 주세요.");
+            Web.flash(request, true, Web.t(request, "repo.users.notListed"));
         }
         response.redirect(RepoPages.settingsUrl(repo, USERS));
     }
@@ -161,9 +161,9 @@ public final class RepoSettingsHandler {
                 .execute(conn -> Boolean.valueOf(RepoPermDao.delete(conn, repo.getRepoNo(), userNo))).booleanValue();
         if (removed) {
             log(request, "저장소 권한 철회: " + repo.getRepoId() + " / " + userId);
-            Web.flash(request, false, userId + " 사용자의 권한을 철회했습니다.");
+            Web.flash(request, false, Web.t(request, "repo.users.revoked", userId));
         } else {
-            Web.flash(request, true, "목록에 없는 사용자입니다. 화면을 새로 고쳐 주세요.");
+            Web.flash(request, true, Web.t(request, "repo.users.notListed"));
         }
         response.redirect(RepoPages.settingsUrl(repo, USERS));
     }
@@ -196,7 +196,7 @@ public final class RepoSettingsHandler {
             return;
         }
         log(request, "저장소 삭제: " + repo.getRepoId());
-        Web.flash(request, false, "저장소 '" + repo.getName() + "' (" + repo.getRepoId() + ") 을(를) 삭제했습니다.");
+        Web.flash(request, false, Web.t(request, "repo.flash.deleted", repo.getName(), repo.getRepoId()));
         response.redirect("/");
     }
 
@@ -210,7 +210,7 @@ public final class RepoSettingsHandler {
     private RepoInfo loadOwned(HttpRequest request) throws Exception {
         RepoPages.Loaded loaded = RepoPages.load(context, request);
         if (!loaded.getRole().isOwner()) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "저장소 설정은 저장소 소유자만 쓸 수 있습니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "repo.settings.ownerOnly");
         }
         return loaded.getRepo();
     }
@@ -226,7 +226,7 @@ public final class RepoSettingsHandler {
         try {
             return Long.parseLong(Web.form(request, "userNo"));
         } catch (NumberFormatException e) {
-            throw new HttpException(HttpStatus.BAD_REQUEST, "사용자 값이 올바르지 않습니다.");
+            throw HttpException.localized(HttpStatus.BAD_REQUEST, "repo.users.badUser");
         }
     }
 
@@ -265,7 +265,8 @@ public final class RepoSettingsHandler {
     private void renderUsers(HttpRequest request, HttpResponse response, final RepoInfo repo, String error,
             String userId) throws Exception {
         List<RepoPermission> perms = context.getDatabase().execute(conn -> RepoPermDao.listForRepo(conn, repo.getRepoNo()));
-        String body = RepoPermissionView.section(request, "사용자 관리", RepoPages.settingsUrl(repo, USERS), perms, userId);
+        String body = RepoPermissionView.section(request, Web.t(request, "repo.settings.users"),
+                RepoPages.settingsUrl(repo, USERS), perms, userId);
         renderFrame(request, response, repo, USERS, Layout.alert(true, error), body);
     }
 
@@ -280,14 +281,17 @@ public final class RepoSettingsHandler {
      */
     private void renderDelete(HttpRequest request, HttpResponse response, RepoInfo repo, String error)
             throws Exception {
-        String body = "<section class=\"gc-card gc-danger-zone\"><h2>저장소 삭제</h2>"
-                + "<p>저장소 <strong>" + Html.escape(repo.getName()) + "</strong> (" + Html.escape(repo.getRepoId())
-                + ") 와 그 안의 모든 커밋, 파일, 접근 권한이 지워집니다. <strong>되돌릴 수 없습니다.</strong></p>"
-                + "<p>정말 이 저장소를 삭제할까요?</p><div class=\"gc-actions\">"
+        String warning = RepoPages.tHtml(request, "repo.delete.warning", "<strong>" + Html.escape(repo.getName()) + "</strong>",
+                Html.escape(repo.getRepoId()), "<strong>" + RepoPages.t(request, "repo.delete.irreversible") + "</strong>");
+        String body = "<section class=\"gc-card gc-danger-zone\"><h2>" + RepoPages.t(request, "repo.settings.delete") + "</h2>"
+                + "<p>" + warning + "</p>"
+                + "<p>" + RepoPages.t(request, "repo.delete.confirm") + "</p><div class=\"gc-actions\">"
                 + "<form method=\"post\" action=\"" + RepoPages.settingsUrl(repo, DELETE) + "\" class=\"gc-inline-form\">"
                 + Layout.csrfInput(request)
-                + "<button type=\"submit\" class=\"gc-button gc-button-danger\">삭제</button></form>"
-                + "<a class=\"gc-button gc-button-secondary\" href=\"" + RepoPages.repoUrl(repo) + "\">취소</a></div></section>";
+                + "<button type=\"submit\" class=\"gc-button gc-button-danger\">" + RepoPages.t(request, "repo.delete.submit")
+                + "</button></form>"
+                + "<a class=\"gc-button gc-button-secondary\" href=\"" + RepoPages.repoUrl(repo) + "\">"
+                + RepoPages.t(request, "repo.delete.cancel") + "</a></div></section>";
         renderFrame(request, response, repo, DELETE, Layout.alert(true, error), body);
     }
 
@@ -312,7 +316,7 @@ public final class RepoSettingsHandler {
                 "usersActive", USERS.equals(active) ? "gc-active" : "",
                 "deleteActive", DELETE.equals(active) ? "gc-active" : "",
                 "alert", alertHtml,
-                "body", bodyHtml));
-        response.sendHtml(layout.page(request, repo.getDisplayName() + " 설정", content));
+                "body", bodyHtml), Web.lang(request));
+        response.sendHtml(layout.page(request, Web.t(request, "repo.settings.pageTitle", repo.getDisplayName()), content));
     }
 }

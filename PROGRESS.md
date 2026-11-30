@@ -649,7 +649,18 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `i18n` 패키지(`Lang`, `Msg`, `Messages`), `LanguageFilter`(필터 맨 앞), `Web.lang/t/label/reloadUrl`, `HttpException.localized`,
     `Validators`/`RepoPermissions`/`RepoException` 은 `Msg` 를 돌려준다. 공통(상단 바, 오류 화면, 쪽 이동, 입력 검증), 처음 화면, 게시판은 번역을 마쳤다.
   * 검사: 단위(언어 판정 4, 자리 값, 없는 키, 두 언어 키 목록 일치, 영어 묶음에 한글 없음), 웹 `stage_i18n()`
-- [ ] 화면 문구 영어/한국어 전환 (모든 화면, 오류 화면, git 응답 문구)
+- [x] 화면 문구 영어/한국어 전환 (모든 화면, 오류 화면, git 응답 문구)
+  * 영역별 문구 묶음: common, board, repo, git, account, auth, admin (두 언어의 키 목록이 같음을 단위 검사로 확인)
+  * 영역 3개(관리, 저장소+git, 정보수정+로그인)는 하위 에이전트 3개가 나눠 옮겼고, 한국어 화면은 이전과 글자 하나까지 같다. (기존 웹 검사 전부 통과)
+  * 영어 복수형을 피하려고 일부 문구는 "Posts: {0}" 같은 형태로 썼다. 1개/여러 개가 다른 문구는 키를 나눴다. (한국어 값은 같음)
+  * 문구 안에 HTML(링크, `<code>`, `<strong>`)이 들어가는 곳은 문구를 먼저 이스케이프한 뒤 자리에 HTML 을 넣는 도우미
+    (`RepoPages.tHtml`, `AdminPages.html`, `ProfileHandler.withHtml`)를 쓴다. 저장소 이름 같은 값은 그 전에 이스케이프한다.
+  * 정보수정의 git 설정 명령: 영어 화면은 자리 표시를 `{token}`, `{email}`, `{nickname}`, `{repositoryId}` 로 쓴다.
+    (`GitSetupGuide.commands(Lang, ...)`. 기존 메소드와 상수는 한국어 결과 그대로)
+  * git 응답: `Accept-Language` 를 따른다. 실제 git 클라이언트에서 `LANGUAGE=en` 이면 `remote: The repository could not be found.`,
+    `LANGUAGE=ko` 이면 `remote: 저장소를 찾을 수 없습니다.` 가 나오는 것을 확인했다. (git 은 401 의 본문은 보여주지 않는다)
+  * 검사: 웹 `stage_i18n_sweep()` 이 영어로 모든 화면(GET 22, 오류 4, 일반 사용자 4), 입력 오류 POST 11, 안내 문구 4, 로그인 실패,
+    git 응답 3종 x 3언어, 실제 git 2를 열어 사용자 데이터 외에 한글이 없는지 확인한다. 실행 jar 검사는 초기설정 화면을 영어로 확인한다.
 - [ ] 백업/복원 도구와 sh, bat 스크립트
 
 ## 단계 9. 마무리 / 검증
