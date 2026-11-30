@@ -138,6 +138,16 @@ public final class Cookie {
      * @return Set-Cookie 헤더 값
      */
     public String toHeaderValue() {
+        return toHeaderValue(false);
+    }
+
+    /**
+     * 연결이 HTTPS 이면 Secure 를 붙인 쿠키 헤더 값을 만든다.
+     *
+     * @param secure HTTPS 연결 여부
+     * @return Set-Cookie 헤더 값
+     */
+    String toHeaderValue(boolean secure) {
         StringBuilder sb = new StringBuilder(64);
         sb.append(name).append('=').append(value);
         sb.append("; Path=").append(path);
@@ -149,6 +159,9 @@ public final class Cookie {
         }
         if (sameSite != null) {
             sb.append("; SameSite=").append(sameSite);
+        }
+        if (secure) {
+            sb.append("; Secure");
         }
         return sb.toString();
     }

@@ -66,6 +66,9 @@ public final class HttpRequest {
     /** 접속자 IP 주소. */
     private final String remoteAddress;
 
+    /** 서버 소켓에 연결할 때 TLS 핸드셰이크가 끝났으면 true. */
+    private final boolean secure;
+
     /** 전송 형식(길이 고정 또는 chunked)만 풀린 본문 스트림. 압축은 풀리지 않은 상태이다. */
     private final InputStream rawBody;
 
@@ -116,10 +119,11 @@ public final class HttpRequest {
      * @param contentLength  본문 길이. 없으면 0, 모르면 -1.
      * @param keepAlive      연결 유지 요청 여부
      * @param expectContinue Expect: 100-continue 여부
+     * @param secure         TLS 연결 여부
      */
     HttpRequest(String method, String path, List<String> pathSegments, String rawQuery, String protocol,
             HttpHeaders headers, String remoteAddress, InputStream rawBody, long contentLength,
-            boolean keepAlive, boolean expectContinue) {
+            boolean keepAlive, boolean expectContinue, boolean secure) {
         this.method = method;
         this.path = path;
         this.pathSegments = Collections.unmodifiableList(pathSegments);
@@ -131,6 +135,16 @@ public final class HttpRequest {
         this.contentLength = contentLength;
         this.keepAlive = keepAlive;
         this.expectContinue = expectContinue;
+        this.secure = secure;
+    }
+
+    /**
+     * 요청이 TLS 소켓으로 도착했는지 반환한다. 클라이언트가 보낸 프록시 헤더는 사용하지 않는다.
+     *
+     * @return TLS 연결이면 true
+     */
+    public boolean isSecure() {
+        return secure;
     }
 
     /**

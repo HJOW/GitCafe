@@ -1,6 +1,7 @@
 package org.duckdns.hjow.gitcafe.web.admin;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -9,9 +10,11 @@ import java.util.Map;
 import org.duckdns.hjow.gitcafe.GitCafeContext;
 import org.duckdns.hjow.gitcafe.config.DbSettings;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
+import org.duckdns.hjow.gitcafe.config.ServerTls;
 import org.duckdns.hjow.gitcafe.config.SettingKey;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpResponse;
+import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Validators;
 import org.duckdns.hjow.gitcafe.web.Layout;
 import org.duckdns.hjow.gitcafe.web.Web;
@@ -217,6 +220,13 @@ public final class AdminSettingsHandler {
                 .append(AdminPages.html(request, "admin.settings.server.running", "<strong>" + running.getPort() + "</strong>",
                         "<strong>" + Html.escape(running.getBindAddress()) + "</strong>"))
                 .append("</p>");
+        ServerTls tls = context.getServerTls();
+        sb.append("<p>").append(AdminPages.t(request,
+                tls == null ? "admin.settings.ssl.disabled" : "admin.settings.ssl.enabled")).append("</p>");
+        if (tls != null) {
+            sb.append("<p>").append(AdminPages.t(request, "admin.settings.ssl.certificate", tls.getSubject(),
+                    Dates.format(Date.from(tls.getExpiresAt())))).append("</p>");
+        }
         if (pending) {
             sb.append(Layout.alert(false, Web.t(request, "admin.settings.server.pending", saved.getPort(), saved.getBindAddress())));
         }

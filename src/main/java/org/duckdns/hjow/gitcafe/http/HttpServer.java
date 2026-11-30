@@ -5,6 +5,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
@@ -16,12 +18,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+
 /**
  * java.net.ServerSocket 위에 직접 구현한 HTTP/1.1 서버.
  *
  * <p>연결을 받는 스레드 하나와, 연결마다 요청을 처리하는 스레드 풀로 이루어진다.
  * 지원 범위: keep-alive, Content-Length 와 chunked 본문(요청/응답), gzip 요청 본문, Expect: 100-continue.
- * HTTPS 는 지원하지 않는다.</p>
+ * TLS 실행 환경을 제공하면 같은 요청 처리기로 HTTPS 를 제공한다.</p>
  *
  * <p>사용법</p>
  * <pre>
@@ -32,6 +37,20 @@ import java.util.logging.Logger;
  * </pre>
  */
 public final class HttpServer {
+
+    /**
+     * 포트를 연 뒤, 첫 연결을 처리하기 전에 끝내야 하는 기동 작업.
+     */
+    @FunctionalInterface
+    public interface BeforeAccept {
+
+        /**
+         * 기동 작업을 실행한다. 실패하면 서버 소켓을 닫고 기동을 중단한다.
+         *
+         * @throws IOException 기동 작업에 실패한 경우
+         */
+        void run() throws IOException;
+    }
 
     /** 새 연결에서 첫 요청의 헤더를 기다리는 최대 시간. (밀리초) */
     public static final int REQUEST_TIMEOUT_MS = 30_000;
@@ -66,6 +85,9 @@ public final class HttpServer {
     /** 모든 요청을 넘겨받는 최상위 핸들러. */
     private final HttpHandler handler;
 
+    /** HTTPS 서버 소켓을 만들 실행 환경. HTTP 이면 null. */
+    private final SSLContext tls;
+
     /** 현재 열려 있는 클라이언트 소켓들. 종료할 때 한꺼번에 닫기 위해 보관한다. */
     private final Set<Socket> connections = ConcurrentHashMap.newKeySet();
 
@@ -89,12 +111,25 @@ public final class HttpServer {
      * @param handler     모든 요청을 넘겨받는 최상위 핸들러
      */
     public HttpServer(String bindAddress, int port, HttpHandler handler) {
+        this(bindAddress, port, handler, null);
+    }
+
+    /**
+     * HTTP 또는 HTTPS 서버 객체를 만든다. 이 시점에는 포트를 열지 않는다.
+     *
+     * @param bindAddress 바인딩할 주소
+     * @param port 열 포트. 0 이면 빈 포트를 자동으로 고른다.
+     * @param handler 모든 요청을 넘겨받는 최상위 핸들러
+     * @param tls TLS 실행 환경. null 이면 HTTP 서버.
+     */
+    public HttpServer(String bindAddress, int port, HttpHandler handler, SSLContext tls) {
         if (handler == null) {
             throw new IllegalArgumentException("handler 는 null 일 수 없습니다.");
         }
         this.bindAddress = bindAddress;
         this.port = port;
         this.handler = handler;
+        this.tls = tls;
     }
 
     /**
@@ -104,14 +139,35 @@ public final class HttpServer {
      * @throws IllegalStateException 이미 시작했거나 종료한 경우
      */
     public synchronized void start() throws IOException {
+        start(null);
+    }
+
+    /**
+     * 포트를 열고 지정된 기동 작업을 끝낸 뒤 요청을 받기 시작한다.
+     *
+     * @param beforeAccept 리스너를 열고 요청을 받기 전에 끝낼 작업. 없으면 null.
+     * @throws IOException 포트를 열거나 기동 작업을 끝낼 수 없는 경우
+     * @throws IllegalStateException 이미 시작했거나 종료한 경우
+     */
+    public synchronized void start(BeforeAccept beforeAccept) throws IOException {
         if (serverSocket != null || stopping) {
             throw new IllegalStateException("서버를 다시 시작할 수 없습니다.");
         }
-        ServerSocket created = new ServerSocket();
+        ServerSocket created = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
         try {
+            if (created instanceof SSLServerSocket) {
+                configureTls((SSLServerSocket) created);
+            }
             created.bind(new InetSocketAddress(InetAddress.getByName(bindAddress), port), BACKLOG);
-        } catch (IOException e) {
-            created.close();
+            if (beforeAccept != null) {
+                beforeAccept.run();
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                created.close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
             throw e;
         }
         serverSocket = created;
@@ -125,6 +181,25 @@ public final class HttpServer {
         Thread acceptThread = new Thread(this::acceptLoop, "gitcafe-http-accept");
         acceptThread.setDaemon(false);
         acceptThread.start();
+    }
+
+    /**
+     * 런타임에서 기본으로 활성화된 프로토콜 중 TLS 1.2 이상만 허용한다.
+     *
+     * @param socket TLS 서버 소켓
+     * @throws IOException 지원되는 프로토콜이 없는 경우
+     */
+    private static void configureTls(SSLServerSocket socket) throws IOException {
+        List<String> allowed = new ArrayList<String>();
+        for (String protocol : socket.getEnabledProtocols()) {
+            if (protocol.matches("TLSv1\\.(?:[2-9]|[1-9][0-9]+)")) {
+                allowed.add(protocol);
+            }
+        }
+        if (allowed.isEmpty()) {
+            throw new IOException("HTTPS 를 쓰려면 TLS 1.2 이상이 필요합니다.");
+        }
+        socket.setEnabledProtocols(allowed.toArray(new String[0]));
     }
 
     /**

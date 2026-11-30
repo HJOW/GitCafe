@@ -263,18 +263,18 @@ public final class Web {
     }
 
     /**
-     * 이 서버의 기본 주소(예: http://192.168.0.10:8080)를 만든다. 요청의 Host 헤더를 쓴다.
+     * 이 서버의 기본 주소를 만든다. 실제 연결 방식과 요청의 Host 헤더를 쓴다.
      * clone 주소와 git 설정 안내 명령을 만드는 데 쓴다.
      *
      * @param request     요청
      * @param defaultPort Host 헤더가 없을 때 쓸 포트
-     * @return "http://호스트:포트" 형식의 주소 (끝에 / 없음)
+     * @return http 또는 https 기본 주소 (끝에 / 없음)
      */
     public static String baseUrl(HttpRequest request, int defaultPort) {
         String host = request.getHost();
         if (host == null || host.isEmpty()) {
             host = "localhost:" + defaultPort;
         }
-        return "http://" + host;
+        return (request.isSecure() ? "https://" : "http://") + host;
     }
 }

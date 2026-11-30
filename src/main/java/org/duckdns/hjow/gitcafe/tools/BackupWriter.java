@@ -24,10 +24,12 @@ import java.sql.Statement;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Properties;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import org.duckdns.hjow.gitcafe.config.GitCafeHome;
+import org.duckdns.hjow.gitcafe.config.ServerTls;
 import org.duckdns.hjow.gitcafe.db.Database;
 import org.duckdns.hjow.gitcafe.log.DbLogger;
 import org.duckdns.hjow.gitcafe.log.LogType;
@@ -97,7 +99,7 @@ final class BackupWriter {
                     if (props.isFile()) {
                         addFile(zip, props.toPath(), BackupFormat.PROPERTIES);
                     }
-                    addRepos(zip, home.getReposDir().toPath());
+                    addRepos(zip, home.getReposDir().toPath(), ServerTls.backupExclusions(home));
                 }
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException | SQLException e) {
@@ -160,19 +162,20 @@ final class BackupWriter {
     }
 
     /**
-     * 저장소 디렉토리 아래의 모든 디렉토리와 파일을 "repos/" 아래 항목으로 담는다.
+     * 저장소 디렉토리 아래에서 인증서 파일을 제외한 디렉토리와 파일을 "repos/" 아래 항목으로 담는다.
      *
      * @param zip   zip 출력
      * @param repos 저장소 디렉토리 (~/.gitcafe/repos)
+     * @param excluded 인증서 및 키 파일의 실제 경로
      * @throws IOException 읽거나 쓰지 못한 경우
      */
-    private static void addRepos(final ZipOutputStream zip, final Path repos) throws IOException {
+    private static void addRepos(final ZipOutputStream zip, final Path repos, Set<Path> excluded) throws IOException {
         zip.putNextEntry(new ZipEntry(BackupFormat.REPOS_PREFIX));
         zip.closeEntry();
         if (!Files.isDirectory(repos)) {
             return;
         }
-        Files.walkFileTree(repos, new RepoVisitor(zip, repos));
+        Files.walkFileTree(repos, new RepoVisitor(zip, repos, excluded));
     }
 
     /**
@@ -239,15 +242,25 @@ final class BackupWriter {
         /** 저장소 디렉토리 (항목 이름의 기준). */
         private final Path root;
 
+        /** 저장소 디렉토리의 실제 경로. 제외할 항목이 없으면 null. */
+        private final Path realRoot;
+
+        /** 백업에 넣지 않을 실제 파일 경로. */
+        private final Set<Path> excluded;
+
         /**
          * 방문자를 만든다.
          *
          * @param zip  zip 출력
          * @param root 저장소 디렉토리
+         * @param excluded 인증서 및 키 파일의 실제 경로
+         * @throws IOException 실제 저장소 디렉토리를 확인할 수 없는 경우
          */
-        RepoVisitor(ZipOutputStream zip, Path root) {
+        RepoVisitor(ZipOutputStream zip, Path root, Set<Path> excluded) throws IOException {
             this.zip = zip;
             this.root = root;
+            this.excluded = excluded;
+            this.realRoot = excluded.isEmpty() ? null : root.toRealPath();
         }
 
         /**
@@ -277,7 +290,7 @@ final class BackupWriter {
          */
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-            if (attrs.isRegularFile()) {
+            if (attrs.isRegularFile() && (realRoot == null || !excluded.contains(realRoot.resolve(root.relativize(file))))) {
                 addFile(zip, file, nameOf(file));
             }
             return FileVisitResult.CONTINUE;

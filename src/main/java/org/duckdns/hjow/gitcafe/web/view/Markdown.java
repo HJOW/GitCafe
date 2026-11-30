@@ -1,5 +1,10 @@
 package org.duckdns.hjow.gitcafe.web.view;
 
+import java.util.Collections;
+import java.util.List;
+
+import org.commonmark.Extension;
+import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.html.AttributeProviderFactory;
 import org.commonmark.renderer.html.HtmlRenderer;
@@ -18,8 +23,14 @@ import org.commonmark.renderer.html.HtmlRenderer;
  */
 public final class Markdown {
 
-    /** Markdown 파서. 여러 스레드가 함께 써도 안전하다. */
-    private static final Parser PARSER = Parser.builder().build();
+    /** 게시글 Markdown 파서. 여러 스레드가 함께 써도 안전하다. */
+    private static final Parser POST_PARSER = Parser.builder().build();
+
+    /** 저장소 문서에서 GFM 표를 읽고 표시하는 확장. */
+    private static final List<Extension> REPO_EXTENSIONS = Collections.singletonList(TablesExtension.create());
+
+    /** 저장소 Markdown 파서. 여러 스레드가 함께 써도 안전하다. */
+    private static final Parser REPO_PARSER = Parser.builder().extensions(REPO_EXTENSIONS).build();
 
     /** 게시글용 렌더러. 줄바꿈 한 번도 화면에서 줄을 바꾼다. */
     private static final HtmlRenderer POST_RENDERER = HtmlRenderer.builder()
@@ -38,21 +49,21 @@ public final class Markdown {
      * @return 안전한 HTML
      */
     public static String renderPost(String markdown) {
-        return POST_RENDERER.render(PARSER.parse(markdown == null ? "" : markdown));
+        return POST_RENDERER.render(POST_PARSER.parse(markdown == null ? "" : markdown));
     }
 
     /**
-     * Markdown 문서(README 등)를 표준 규칙대로 HTML 로 바꾼다. (줄바꿈 한 번은 공백으로 취급)
+     * 저장소 Markdown 문서를 GFM 표와 함께 HTML 로 바꾼다. 줄바꿈 한 번은 공백으로 취급한다.
      *
      * @param markdown   Markdown 원문. null 이면 빈 문자열로 취급한다.
      * @param attributes 링크 주소 등 HTML 속성을 고치는 처리기. 필요 없으면 null.
      * @return 안전한 HTML
      */
     public static String render(String markdown, AttributeProviderFactory attributes) {
-        HtmlRenderer.Builder builder = HtmlRenderer.builder().escapeHtml(true).sanitizeUrls(true);
+        HtmlRenderer.Builder builder = HtmlRenderer.builder().extensions(REPO_EXTENSIONS).escapeHtml(true).sanitizeUrls(true);
         if (attributes != null) {
             builder.attributeProviderFactory(attributes);
         }
-        return builder.build().render(PARSER.parse(markdown == null ? "" : markdown));
+        return builder.build().render(REPO_PARSER.parse(markdown == null ? "" : markdown));
     }
 }

@@ -7,6 +7,7 @@ import org.duckdns.hjow.gitcafe.config.DbSettings;
 import org.duckdns.hjow.gitcafe.config.GitCafeHome;
 import org.duckdns.hjow.gitcafe.config.InitialSetup;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
+import org.duckdns.hjow.gitcafe.config.ServerTls;
 import org.duckdns.hjow.gitcafe.db.Database;
 import org.duckdns.hjow.gitcafe.git.RepoStorage;
 import org.duckdns.hjow.gitcafe.log.DbLogger;
@@ -25,6 +26,9 @@ public final class GitCafeContext {
 
     /** 서버 기동 설정 (포트, 바인딩 주소). */
     private final ServerConfig serverConfig;
+
+    /** 현재 연결에 사용 중인 TLS 인증서와 실행 환경. HTTP 이면 null. */
+    private final ServerTls serverTls;
 
     /** H2 데이터베이스. */
     private final Database database;
@@ -65,8 +69,22 @@ public final class GitCafeContext {
      * @param version      GitCafe 버전 문자열
      */
     public GitCafeContext(GitCafeHome home, ServerConfig serverConfig, Database database, String version) {
+        this(home, serverConfig, database, version, null);
+    }
+
+    /**
+     * HTTP 또는 HTTPS 실행 환경을 만들고 나머지 공유 객체를 데이터베이스로 초기화한다.
+     *
+     * @param home GitCafe 데이터 디렉토리
+     * @param serverConfig 서버 기동 설정
+     * @param database 열려 있는 데이터베이스
+     * @param version GitCafe 버전 문자열
+     * @param serverTls 기동 때 불러온 TLS 실행 환경. HTTP 이면 null.
+     */
+    public GitCafeContext(GitCafeHome home, ServerConfig serverConfig, Database database, String version, ServerTls serverTls) {
         this.home = home;
         this.serverConfig = serverConfig;
+        this.serverTls = serverTls;
         this.database = database;
         this.dbSettings = new DbSettings(database);
         this.dbLogger = new DbLogger(database);
@@ -95,6 +113,15 @@ public final class GitCafeContext {
      */
     public ServerConfig getServerConfig() {
         return serverConfig;
+    }
+
+    /**
+     * 실행 중인 서버의 TLS 설정과 인증서 정보를 반환한다.
+     *
+     * @return TLS 실행 환경. HTTP 이면 null.
+     */
+    public ServerTls getServerTls() {
+        return serverTls;
     }
 
     /**

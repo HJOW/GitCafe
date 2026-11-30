@@ -25,6 +25,6 @@ Each is distributed under its own license; see the LICENSE file
   Copyright (c) 2004-2022 QOS.ch Sarl (Switzerland)
   Licensed under the MIT License
 
-* commonmark-java (https://github.com/commonmark/commonmark-java)
+* commonmark-java and its GFM tables extension (https://github.com/commonmark/commonmark-java)
   Copyright (c) 2015, Atlassian Pty Ltd
   Licensed under the BSD 2-Clause License

@@ -10,14 +10,14 @@ It is a single executable jar. It needs only a Java runtime: no system `git`, no
 no external database server.
 
 > **Status: all planned features are implemented.**
-> First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP, community boards,
-> administration pages, English and Korean pages, and backup/restore scripts are available.
+> First-run setup, login, account profiles, repository browsing and permissions, Git over HTTP or HTTPS, community boards,
+> administration pages, English and Korean pages, and backup and restore scripts are available.
 > [PROGRESS.md](PROGRESS.md) (in Korean) tracks the plan and what is done.
 
 ## Features
 
 ### Git hosting
-* Clone, fetch, pull and push over HTTP (Git Smart HTTP protocol), using the JGit library.
+* Clone, fetch, pull and push over HTTP or HTTPS (Git Smart HTTP protocol), using the JGit library.
 * Git authentication uses your user ID and a personal access token, passed to Git through `credential.helper`.
   The token is separate from your web login password.
 * Access per repository: the owner, users granted **read-only** or **push** access, and the master administrator.
@@ -30,7 +30,7 @@ no external database server.
 * **Login protection.** After 5 wrong passwords within 5 minutes, login is blocked for 5 minutes, both for that user ID and for that IP address.
   An administrator can change both values.
 * **Repository browser.** Lists files and folders on the default branch, shows file contents,
-  renders the root `README.md`, and shows the clone URL.
+  renders the root `README.md` including GitHub-flavored Markdown tables, and shows the clone URL.
 * **Repository settings.** The owner can add users, change their access (read-only or push), revoke it, or delete the repository.
 * **Community boards.** A notice board and a free board come with GitCafe. They are created with the Korean names
   공지사항 (notices) and 자유 게시판 (free board); board names are data, so they look the same in both languages.
@@ -46,7 +46,7 @@ no external database server.
 * **Boards:** create and delete boards, rename them, change their menu order, and choose whether only administrators can post.
   The notice board cannot be deleted.
 * **Settings:** login blocking limits, session timeout and log retention period (applied immediately);
-  server port and bind address (applied after a restart).
+  server port and bind address (applied after a restart), plus the current HTTPS and certificate status.
 * **Logs:** search the authentication, Git access, admin and error logs stored in the database by type, date range and keyword.
   Log messages are recorded in Korean, whatever the page language.
 
@@ -78,6 +78,43 @@ By default GitCafe listens on port `8080` on all network interfaces (`0.0.0.0`).
 To change this, save new values on the Administration > Settings page, or stop GitCafe and edit `server.port` and `server.bind`
 in `~/.gitcafe/gitcafe.properties`. Either way, restart GitCafe to apply them. The file is created with default values on the first run.
 
+Use `-p PORT`, `--port PORT` or `--port=PORT` to select a port from 1 to 65535. Before the master account is created,
+GitCafe saves that port after binding successfully. After setup, the override applies only to that run.
+`-h` and `--help` display usage. Invalid arguments exit with code 2.
+
+### HTTPS
+
+For HTTPS, choose one of these configurations in `~/.gitcafe/gitcafe.properties`. Paths may be absolute or relative
+to `~/.gitcafe`. Use forward slashes in Windows paths.
+
+**PKCS12 or JKS keystore**
+
+```properties
+server.ssl.keystore=ssl/gitcafe.p12
+server.ssl.keystore.password=change-this-password
+# Optional type. Default: JKS for .jks, PKCS12 otherwise.
+# server.ssl.keystore.type=PKCS12
+# Optional alias. Default: first private key entry.
+# server.ssl.key.alias=gitcafe
+# Optional key password. Default: keystore password.
+# server.ssl.key.password=change-this-password
+```
+
+**PEM certificate and private key**
+
+```properties
+server.ssl.certificate=ssl/cert.pem
+server.ssl.certificate.key=ssl/privkey.pem
+# Optional. The leaf file may already include intermediates in issuer order.
+# server.ssl.certificate.chain=ssl/chain.pem
+```
+
+PEM private keys can be unencrypted PKCS#8, RSA PKCS#1 or EC SEC1. Restart GitCafe after changing the configuration or certificate.
+The server accepts TLS 1.2 or newer on the configured port. Invalid certificate settings cause startup to exit with code 1.
+An expired certificate or one that is still awaiting its validity date produces a warning.
+For a self-signed certificate, obtain the public PEM certificate from your administrator. The Profile page provides a
+server-specific `sslCAInfo` command for Git. A browser must also trust the certificate to connect without a certificate warning.
+
 ## Getting started
 
 The pages are shown in English or Korean, following your browser's language setting.
@@ -91,9 +128,11 @@ To switch, choose a language in the menu at the top right.
 
 ## Security notes
 
-* GitCafe uses plain HTTP; HTTPS is not supported yet. Use it on a trusted network.
+* With no TLS settings, GitCafe uses plain HTTP, which transmits web and Git credentials without transport encryption.
+  Configure HTTPS when connecting across an untrusted network.
 * Web login passwords are stored as PBKDF2 hashes. **Git tokens are stored in plain text in the database** so that users can
   see them again on the Profile page, so keep the data folder (`~/.gitcafe`) and backup files readable only by you.
+* Keystore passwords are stored in plain text in `gitcafe.properties` and included in backups. Restrict access to those files and the private key.
 * Every request that changes data is checked with a CSRF token, and pages are sent with a Content-Security-Policy that allows
   only GitCafe's own scripts and styles.
 
@@ -101,7 +140,8 @@ To switch, choose a language in the menu at the top right.
 
 | Path | Contents |
 |---|---|
-| `~/.gitcafe/gitcafe.properties` | Server startup settings (port, bind address) |
+| `~/.gitcafe/gitcafe.properties` | Server startup settings (port, bind address, optional HTTPS) |
+| `~/.gitcafe/ssl/` | Suggested location for HTTPS certificates and keys |
 | `~/.gitcafe/db/` | H2 database files |
 | `~/.gitcafe/repos/{id}.git` | Bare Git repositories |
 | `~/.gitcafe/logs/` | Log files (rotated at 5 MB, up to 5 files kept) |
@@ -130,6 +170,8 @@ target\gitcafe-restore.bat D:\backup\gitcafe.zip
 * The scripts use the `gitcafe.jar` in the same folder. Set `GITCAFE_JAR` for another jar, `JAVA_HOME` for another Java,
   and `JAVA_OPTS=-Duser.home=...` for another data folder.
 * File logs (`logs/`) are not backed up. Logs stored in the database are included.
+* HTTPS certificate, private key and keystore files are excluded. The restored `gitcafe.properties` retains their settings,
+  including passwords. Copy those files separately to the configured paths before starting a restored HTTPS server.
 * Messages are shown in Korean when the OS language is Korean, and in English otherwise.
   (Override with `JAVA_OPTS=-Dgitcafe.lang=ko` or `en`.)
 * Exit codes: 0 success, 1 failure, 2 usage error, 3 cancelled.
@@ -137,7 +179,7 @@ target\gitcafe-restore.bat D:\backup\gitcafe.zip
 ## Using Git with GitCafe
 
 Issue a Git token on your profile page and copy the commands for your shell. Use the clone URL shown on the repository page.
-`{server}` is the GitCafe address, such as `http://192.168.0.10:8080`.
+`{server}` is the GitCafe address, such as `https://gitcafe.example.org:9901`.
 
 ```bash
 git config --global user.name '{nickname}'
@@ -169,6 +211,7 @@ bash src/test/scripts/run-integration-tests.sh   # settings, database, logs, HTT
 bash src/test/scripts/run-web-tests.sh           # web pages and Git transport (with unit checks)
 bash src/test/scripts/run-jar-test.sh            # java -jar, restart, reset by deleting .gitcafe
 bash src/test/scripts/run-backup-test.sh         # backup and restore scripts
+python -B src/test/scripts/startup_test.py      # CLI options, HTTPS, and Git over TLS (also needs keytool and OpenSSL)
 ```
 
 Pass a java executable as the first argument to test with that runtime. See section 6.2 of [PROGRESS.md](PROGRESS.md) for details.
@@ -181,6 +224,7 @@ Pass a java executable as the first argument to test with that runtime. See sect
 | [Eclipse JGit](https://www.eclipse.org/jgit/) | 5.13.5 | EDL 1.0 (BSD-3-Clause) |
 | [JavaEWAH](https://github.com/lemire/javaewah) (used by JGit) | 1.1.13 | Apache 2.0 |
 | [commonmark-java](https://github.com/commonmark/commonmark-java) | 0.21.0 | BSD 2-Clause |
+| [commonmark GFM tables](https://central.sonatype.com/artifact/org.commonmark/commonmark-ext-gfm-tables/0.21.0) | 0.21.0 | BSD 2-Clause |
 | [SLF4J](https://www.slf4j.org/) | 1.7.36 | MIT |
 
 Every version is pinned to a release that runs on Java 8.

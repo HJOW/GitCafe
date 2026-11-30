@@ -578,7 +578,8 @@ def stage4():
 PNG_1X1 = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
 README_MD = ('# 프로젝트 제목\n\n본문 <script>alert(1)</script>\n\n'
              '[안내](docs/guide.md#sec) [밖으로](../outside.md) [외부](https://example.com/) [앵커](#top)'
-             ' [한글](src/한글%20파일.txt) [폴더](./docs/)\n\n![로고](img/logo.png)\n')
+             ' [한글](src/한글%20파일.txt) [폴더](./docs/)\n\n![로고](img/logo.png)\n\n'
+             '| 기능 | 안내 |\n| --- | --- |\n| README | [파일](docs/guide.md) |\n')
 
 
 def git_result(args, cwd=None, config=None, **extra_env):
@@ -711,6 +712,8 @@ def stage5():
     check('순서: 파일 목록 → clone 주소 → README', -1 not in order and order == sorted(order), order)
     check('README 렌더링: 제목, HTML 원문 무력화', '<h1>프로젝트 제목</h1>' in body
           and '&lt;script&gt;alert(1)&lt;/script&gt;' in body and '<script>alert' not in body, '')
+    check('README GFM 표: 제목 셀과 상대 링크', '<table>' in body and '<th>기능</th>' in body
+          and re.search(r'<td><a [^>]*href="/repo/Proj_1/blob/docs/guide.md">파일</a></td>', body))
     check('README 상대 링크는 파일 화면으로', 'href="/repo/Proj_1/blob/docs/guide.md#sec"' in body
           and 'href="/repo/Proj_1/blob/src/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC.txt"' in body
           and 'href="/repo/Proj_1/blob/docs"' in body, '')

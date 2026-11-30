@@ -7,6 +7,7 @@ import java.util.logging.Logger;
 
 import org.duckdns.hjow.gitcafe.config.GitCafeHome;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
+import org.duckdns.hjow.gitcafe.config.ServerTls;
 import org.duckdns.hjow.gitcafe.config.StartupOptions;
 import org.duckdns.hjow.gitcafe.db.Database;
 import org.duckdns.hjow.gitcafe.git.GitEnvironment;
@@ -26,9 +27,9 @@ import org.duckdns.hjow.gitcafe.web.WebApplication;
  *   <li>데이터 디렉토리(~/.gitcafe)와 하위 디렉토리를 준비한다.</li>
  *   <li>로그 출력을 설정한다. (콘솔, ~/.gitcafe/logs)</li>
  *   <li>JGit 이 ~/.gitcafe 밖의 설정 파일과 시스템 git 을 쓰지 않게 한다. ({@link GitEnvironment})</li>
- *   <li>서버 기동 설정(~/.gitcafe/gitcafe.properties)을 읽는다. 없으면 기본값으로 만든다.</li>
+ *   <li>서버 기동 설정(~/.gitcafe/gitcafe.properties)을 읽고, 지정한 TLS 인증서를 준비한다.</li>
  *   <li>H2 데이터베이스(~/.gitcafe/db)를 연다. 지우다 남은 저장소 파일(~/.gitcafe/trash)을 정리한다.</li>
- *   <li>웹 화면을 조립하고 HTTP 서버를 시작한다.</li>
+ *   <li>웹 화면을 조립하고 HTTP 또는 HTTPS 서버를 시작한다.</li>
  * </ol>
  *
  * <p>Ctrl+C 등으로 종료 신호를 받으면 HTTP 서버를 멈추고 데이터베이스를 정상적으로 닫는다.</p>
@@ -84,6 +85,7 @@ public final class GitCafe {
             GitEnvironment.install(home);
 
             ServerConfig config = ServerConfig.load(home);
+            ServerTls tls = ServerTls.load(config);
             database = new Database(home);
             try {
                 database.open();
@@ -98,30 +100,28 @@ public final class GitCafe {
             if (options.getPort() != null) {
                 config.setPort(options.getPort());
             }
-            GitCafeContext context = new GitCafeContext(home, config, database, getVersion());
+            GitCafeContext context = new GitCafeContext(home, config, database, getVersion(), tls);
             boolean setupComplete = context.getInitialSetup().isComplete();
             context.getRepoStorage().purgeTrash();
 
             WebApplication application = new WebApplication(context);
-            HttpServer server = new HttpServer(config.getBindAddress(), config.getPort(), application.getHandler());
+            HttpServer server = new HttpServer(config.getBindAddress(), config.getPort(), application.getHandler(),
+                    tls == null ? null : tls.getContext());
 
             Runtime.getRuntime().addShutdownHook(
                     new Thread(() -> shutdown(server, context), "gitcafe-shutdown"));
             shutdownHookRegistered = true;
 
             try {
-                server.start();
+                boolean persistPort = options.getPort() != null && !setupComplete;
+                server.start(persistPort ? config::savePort : null);
             } catch (BindException e) {
                 throw new IllegalStateException("포트 " + config.getPort() + " (주소 " + config.getBindAddress()
                         + ") 을 열 수 없습니다. 이미 사용 중인지 확인하거나 " + config.getFile()
                         + " 의 " + ServerConfig.KEY_PORT + " 값을 바꿔 주세요.", e);
             }
-            if (options.getPort() != null) {
-                if (setupComplete) {
-                    LOG.info("이번 실행에만 포트 " + config.getPort() + " 을 씁니다. 저장된 포트는 " + savedPort + " 입니다.");
-                } else {
-                    config.savePort();
-                }
+            if (options.getPort() != null && setupComplete) {
+                LOG.info("이번 실행에만 포트 " + config.getPort() + " 을 씁니다. 저장된 포트는 " + savedPort + " 입니다.");
             }
             context.getDbLogger().startCleanup(context.getDbSettings());
 
@@ -130,7 +130,8 @@ public final class GitCafe {
             if (host.indexOf(':') >= 0) {
                 host = "[" + host + "]";
             }
-            LOG.info(NAME + " 시작 완료. 브라우저에서 http://" + host + ":" + server.getPort()
+            String scheme = tls == null ? "http" : "https";
+            LOG.info(NAME + " 시작 완료. 브라우저에서 " + scheme + "://" + host + ":" + server.getPort()
                     + "/ 로 접속하세요. (종료: Ctrl+C)");
             if (!setupComplete) {
                 LOG.info("아직 초기설정 전입니다. 브라우저로 접속해 마스터 관리자 계정을 만들어 주세요.");

@@ -9,9 +9,6 @@
 """
 import http.client, os, re, shutil, subprocess, sys, urllib.parse
 
-PORT = int(sys.argv[1])
-PHASE = sys.argv[2]
-WORK = sys.argv[3]
 ADMIN_ID = 'jar_admin'
 ADMIN_PW = 'jar-admin-pass'
 fails = 0
@@ -27,13 +24,19 @@ def check(name, ok, detail=''):
 class Client:
     """쿠키와 CSRF 토큰을 기억하는 간단한 브라우저 흉내. 리다이렉트는 따라가지 않는다."""
 
-    def __init__(self):
+    def __init__(self, port=None, tls=None):
+        self.port = PORT if port is None else port
+        self.tls = tls
         self.cookies = {}
         self.csrf = None
+        self.set_cookies = []
 
     def request(self, method, path, form=None, headers=None):
-        conn = http.client.HTTPConnection('127.0.0.1', PORT, timeout=30)
-        hdrs = {'Host': '127.0.0.1:%d' % PORT}
+        if self.tls is None:
+            conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=30)
+        else:
+            conn = http.client.HTTPSConnection('127.0.0.1', self.port, timeout=30, context=self.tls)
+        hdrs = {'Host': '127.0.0.1:%d' % self.port}
         hdrs.update(headers or {})
         if self.cookies:
             hdrs['Cookie'] = '; '.join('%s=%s' % kv for kv in self.cookies.items())
@@ -48,7 +51,8 @@ class Client:
         r = conn.getresponse()
         data = r.read().decode('utf-8', 'replace')
         conn.close()
-        for sc in r.msg.get_all('Set-Cookie') or []:
+        self.set_cookies = r.msg.get_all('Set-Cookie') or []
+        for sc in self.set_cookies:
             name, _, rest = sc.partition('=')
             if 'Max-Age=0' in sc:
                 self.cookies.pop(name, None)
@@ -162,10 +166,12 @@ def phase_persisted():
           r.stderr.strip()[-200:])
 
 
-try:
-    {'fresh': phase_fresh, 'setup': phase_setup, 'persisted': phase_persisted}[PHASE]()
-except Exception as e:
-    import traceback
-    traceback.print_exc()
-    check('검사 실행 중 예외 없음', False, e)
-print('JAR_FAILS=%d' % fails)
+if __name__ == '__main__':
+    PORT, phase, WORK = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+    try:
+        {'fresh': phase_fresh, 'setup': phase_setup, 'persisted': phase_persisted}[phase]()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        check('검사 실행 중 예외 없음', False, e)
+    print('JAR_FAILS=%d' % fails)

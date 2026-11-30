@@ -10,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import javax.net.ssl.SSLSocket;
+
 /**
  * 클라이언트 연결(소켓) 하나를 맡아 요청을 차례로 처리하는 작업. 스레드 풀의 스레드에서 실행된다.
  *
@@ -89,6 +91,11 @@ final class HttpConnection implements Runnable {
     private void serve() throws IOException {
         String remoteAddress = socket.getInetAddress() == null ? "unknown" : socket.getInetAddress().getHostAddress();
         socket.setTcpNoDelay(true);
+        boolean secure = socket instanceof SSLSocket;
+        if (secure) {
+            socket.setSoTimeout(HttpServer.REQUEST_TIMEOUT_MS);
+            ((SSLSocket) socket).startHandshake();
+        }
         InputStream in = new BufferedInputStream(new ClientInputStream(socket.getInputStream()), BUFFER_SIZE);
         final OutputStream out = new BufferedOutputStream(new ClientOutputStream(socket.getOutputStream()), BUFFER_SIZE);
         boolean first = true;
@@ -96,7 +103,7 @@ final class HttpConnection implements Runnable {
             socket.setSoTimeout(first ? HttpServer.REQUEST_TIMEOUT_MS : HttpServer.KEEP_ALIVE_TIMEOUT_MS);
             HttpRequest request;
             try {
-                request = HttpRequestParser.parse(in, remoteAddress);
+                request = HttpRequestParser.parse(in, remoteAddress, secure);
             } catch (HttpException e) {
                 writeSimpleError(out, e.getStatus(), e.getMessage());
                 return;

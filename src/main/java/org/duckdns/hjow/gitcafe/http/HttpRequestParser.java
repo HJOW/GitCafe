@@ -47,11 +47,12 @@ final class HttpRequestParser {
      *
      * @param in            소켓에서 읽는 버퍼링된 입력 스트림
      * @param remoteAddress 접속자 IP 주소
+     * @param secure        서버 소켓에서 TLS 연결을 맺었는지 여부
      * @return 요청 객체. 요청이 시작되기 전에 클라이언트가 연결을 닫았으면 null.
      * @throws HttpException 요청 형식이 잘못되었거나 상한을 넘은 경우
      * @throws IOException   읽기에 실패했거나 요청 도중 연결이 끊긴 경우
      */
-    static HttpRequest parse(InputStream in, String remoteAddress) throws IOException {
+    static HttpRequest parse(InputStream in, String remoteAddress, boolean secure) throws IOException {
         // 요청 줄 앞의 빈 줄은 두 줄까지 무시한다.
         String requestLine = null;
         for (int i = 0; i < 3; i++) {
@@ -153,7 +154,7 @@ final class HttpRequestParser {
         boolean expectContinue = http11 && headers.containsToken("Expect", "100-continue");
 
         return new HttpRequest(method, path.toString(), segments, rawQuery, protocol, headers, remoteAddress,
-                body, contentLength, keepAlive, expectContinue);
+                body, contentLength, keepAlive, expectContinue, secure);
     }
 
     /**

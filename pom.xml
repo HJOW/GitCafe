@@ -67,6 +67,12 @@
       <artifactId>commonmark</artifactId>
       <version>${commonmark.version}</version>
     </dependency>
+    <!-- README 의 GFM 표를 렌더링한다. 본체와 같은 BSD 2-Clause 라이선스를 쓴다. -->
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
   </dependencies>
 
   <build>
@@ -180,6 +186,12 @@
                 </filter>
                 <filter>
                   <artifact>org.commonmark:commonmark</artifact>
+                  <excludes>
+                    <exclude>META-INF/LICENSE.txt</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <artifact>org.commonmark:commonmark-ext-gfm-tables</artifact>
                   <excludes>
                     <exclude>META-INF/LICENSE.txt</exclude>
                   </excludes>

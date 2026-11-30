@@ -143,13 +143,13 @@ public final class HttpResponse {
     }
 
     /**
-     * 응답에 쿠키를 추가한다. (Set-Cookie 헤더)
+     * 응답에 쿠키를 추가한다. HTTPS 연결이면 Secure 속성을 붙인다.
      *
      * @param cookie 내려보낼 쿠키
      * @throws IllegalStateException 이미 응답을 보내기 시작한 경우
      */
     public void addCookie(Cookie cookie) {
-        addHeader("Set-Cookie", cookie.toHeaderValue());
+        addHeader("Set-Cookie", cookie.toHeaderValue(request != null && request.isSecure()));
     }
 
     /**

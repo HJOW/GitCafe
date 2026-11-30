@@ -274,6 +274,12 @@ public final class ProfileHandler {
         Lang lang = Web.lang(request);
         StringBuilder sb = new StringBuilder(4096);
         sb.append("<p>").append(withHtml(request, "account.guide.intro", code(server))).append("</p>");
+        if (request.isSecure() && context.getServerTls() != null && context.getServerTls().isSelfSigned()) {
+            String command = "git config --global http." + server + "/.sslCAInfo \""
+                    + Web.t(request, "account.guide.certificatePath") + "\"";
+            sb.append("<p>").append(t(request, "account.guide.selfSigned")).append("</p>")
+                    .append("<pre class=\"gc-code\">").append(code(command)).append("</pre>");
+        }
         if (token == null) {
             sb.append(Layout.alert(true, Web.t(request, "account.guide.noToken", GitSetupGuide.tokenPlaceholder(lang))));
         }

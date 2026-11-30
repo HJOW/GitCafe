@@ -41,7 +41,8 @@
 
   // 쿠키를 넣고, 실제로 들어갔는지 돌려준다. (쿠키를 막은 브라우저에서 다시 열기를 되풀이하지 않기 위해)
   function writeLangCookie(lang) {
-    document.cookie = LANG_COOKIE + '=' + lang + '; Path=/; Max-Age=31536000; SameSite=Lax';
+    var secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = LANG_COOKIE + '=' + lang + '; Path=/; Max-Age=31536000; SameSite=Lax' + secure;
     return readLangCookie() === lang;
   }
 

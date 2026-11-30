@@ -81,7 +81,7 @@ git 클라이언트의 `credential.helper` 기능으로 인증 정보를 넘기�
 
 ### 클라이언트 측 (정보수정 화면에 안내)
 정보수정 화면에는 **로그인한 사용자의 닉네임, 이메일, ID, 토큰, 서버 주소가 채워진 명령**을 복사할 수 있게 보여준다.
-`{서버}` 는 요청의 Host 헤더로 만든 `http://호스트:포트` 이다.
+`{서버}` 는 요청의 Host 헤더와 실제 연결 방식으로 만든 `http://호스트:포트` 또는 `https://호스트:포트` 이다.
 ```
 git config --global user.name "{닉네임}"
 git config --global user.email "{이메일}"
@@ -115,7 +115,7 @@ git clone {서버}/git/{고유ID}.git
 * **저장소 전체 백업/복원 기능**을 만든다. 웹 UI 가 아니라 **별도의 sh, bat 스크립트**로 실행하며, 저장하거나 불러올 파일 경로를 입력받는다.
 * **런타임 검사 기준 변경**: "Java 21 런타임 구동 테스트" 는 **작업하는 PC 에 있는 최신 Java** 로 한다. (이 PC 는 Java 25. Java 21 이 설치되어 있지 않음)
 
-## 1.7 다음 작업 요구사항 (2026-11-30 사용자 요청, 단계 10. 아직 구현하지 않음)
+## 1.7 기동 매개변수와 HTTPS 요구사항 (2026-11-30 사용자 요청, 단계 10)
 * **기동 매개변수로 기본 포트 지정**: 초기설정이 아예 안 되어 있을 때 `java -jar target/gitcafe.jar -p 9901` 처럼 매개변수로 기본 포트를 정할 수 있어야 한다.
 * **SSL(HTTPS) 선택 적용**: `gitcafe.properties` 에 SSL 인증서 경로(필요한 파일 모두)를 **선택적으로** 넣을 수 있게 하고, 인증서를 쓸 수 있으면 SSL 을 적용한다.
 * **사용자 결정 (2026-11-30)**
@@ -125,6 +125,11 @@ git clone {서버}/git/{고유ID}.git
   3. HTTP 포트를 함께 열어 HTTPS 로 보내는(redirect) 기능은 **만들지 않는다.**
   4. 인증서 파일은 **백업에 넣지 않는다.**
 * 설계안은 2.15 절, 작업 목록은 5 절의 단계 10 에 있다.
+
+## 1.8 실행 스크립트와 대시보드 바닥글 (2026-11-30 사용자 요청, 단계 11)
+* 실행 jar 와 함께 `run.sh`, `run.bat` 을 배포한다. 기동 매개변수는 jar 로 전달한다.
+* 웹 대시보드 하단 왼쪽에 `Copyright 2026 HJOW`, 오른쪽에 `License` 버튼을 둔다.
+  버튼을 누르면 GitCafe 와 배포 라이브러리의 라이선스를 선택해 읽을 수 있는 레이어 팝업을 열어 준다.
 
 -------------------------------------------------------------
 
@@ -141,6 +146,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | 로깅 API (JGit 전이 의존성) | `org.slf4j:slf4j-api` | **1.7.36** 으로 고정 | MIT | major 49. JGit 기본값은 1.7.30 |
 | 로깅 연결 | `org.slf4j:slf4j-jdk14` | **1.7.36** | MIT | major 49. slf4j 로그를 `java.util.logging` 으로 보냄 |
 | Markdown | `org.commonmark:commonmark` | **0.21.0** | BSD-2-Clause | major 51. 0.22.0 이상은 major 55 |
+| README GFM 표 | `org.commonmark:commonmark-ext-gfm-tables` | **0.21.0** | BSD-2-Clause | major 51. 본체와 동일한 라이선스 원문 |
 
 * 위에 없는 라이브러리를 추가하려면 먼저 사용자 승인을 받고, Java 8 지원 여부와 라이선스를 같은 방식으로 확인한다.
 * slf4j 는 2.x 를 쓰지 않는다. (JGit 5.13 은 1.7 계열 API 기준)
@@ -152,7 +158,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   (git 클라이언트가 사용), keep-alive, 쿠키, URL 인코딩 폼(UTF-8), 정적 리소스(클래스패스)
 * 요청은 스레드 풀(`ExecutorService`)로 처리한다.
 * 요청 헤더 크기, 폼 본문 크기 등에 상한을 둔다. (git pack 본문은 스트리밍 처리하므로 상한 없음)
-* HTTPS 는 1차 범위에서 제외했다. **단계 10 에서 선택 기능으로 추가한다.** (1.7 절, 2.15 절)
+* HTTPS 는 단계 10 에서 선택 기능으로 추가했다. (1.7 절, 2.15 절)
 
 ## 2.3 Git 연동 (JGit)
 * 저장소는 bare 저장소로 `~/.gitcafe/repos/{고유ID}.git` 에 만든다.
@@ -161,7 +167,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   * `POST /git/{고유ID}.git/git-upload-pack`
   * `POST /git/{고유ID}.git/git-receive-pack`
   * 프로토콜 v0/v1 만 지원한다. v2 는 클라이언트가 v0 으로 자동 전환하므로 1차 범위에서 제외한다.
-* clone 주소: `http://{요청의 Host 헤더}/git/{고유ID}.git`
+* clone 주소: 실제 연결 방식과 요청의 Host 헤더로 만든 `http://…/git/{고유ID}.git` 또는 `https://…/git/{고유ID}.git`
 * 인증 방식은 1.5 절을 따른다.
 * 권한
   * 읽기(clone/fetch/pull): 소유자, 읽기 전용 권한 사용자, 푸시 허용 권한 사용자, 마스터
@@ -364,8 +370,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   UTF-8 로 읽을 수 없으면 MS949(한국어 Windows)로 읽는다. 맨 앞의 UTF-8 BOM 은 지운다.
 * README: 최상위의 `README.md` (없으면 대소문자만 다른 이름)를 렌더링한다. 상대 경로 링크는 파일 화면 주소로,
   상대 경로 이미지는 `/raw/` 주소로 바꾼다. 저장소 밖을 가리키는 `../` 링크와 절대 주소는 그대로 둔다.
-* **README 의 표(GFM table)는 렌더링되지 않는다.** commonmark 기본 기능에 표가 없기 때문이다.
-  필요하면 `commonmark-ext-gfm-tables` (같은 0.21.0, BSD-2-Clause) 를 추가해야 하며, 라이브러리 추가는 사용자 승인이 필요하다. (미결정 3 절)
+* README 에는 `commonmark-ext-gfm-tables` 로 GFM 표를 렌더링한다. 표 안의 링크와 이미지는 다른 README 링크와 같은 규칙을 따른다.
 * `/raw/` 는 이미지(png, jpg, jpeg, gif, webp, bmp, ico, 최대 10MB)만 내려보낸다. 스크립트를 실행할 수 있는 SVG 와 HTML 은 404 이다.
 
 ## 2.10 단계 6 을 구현하면서 정한 사항
@@ -465,7 +470,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 ## 2.14 백업/복원 설계 (1.6 절)
 * "저장소 전체" 는 **GitCafe 데이터 전체**로 해석한다. 저장소 파일만으로는 소유자와 권한을 되살릴 수 없기 때문이다.
   * 담는 것: DB 전체(H2 `SCRIPT` 의 SQL), 모든 bare 저장소(`repos/`), `gitcafe.properties`
-  * 담지 않는 것: 파일 로그(`logs/`), 휴지통(`trash/`), `jgit.config` (PC 마다 다른 측정값)
+  * 담지 않는 것: 파일 로그(`logs/`), 휴지통(`trash/`), `jgit.config` (PC 마다 다른 측정값), 설정에 지정된 HTTPS 인증서와 키 파일
 * 실행: 실행 jar 안의 `org.duckdns.hjow.gitcafe.tools.BackupTool` 을 스크립트가 부른다. 경로를 인자로 주지 않으면 도구가 물어본다.
   스크립트는 `mvn package` 때 `target/` 에 jar 와 함께 복사된다. (`gitcafe-backup.sh/.bat`, `gitcafe-restore.sh/.bat`)
 * **GitCafe 를 종료한 상태에서만** 실행한다. (H2 파일 DB 는 한 프로세스만 열 수 있다. 실행 중이면 안내하고 끝낸다)
@@ -485,13 +490,13 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * **.bat 파일은 ASCII 와 CRLF 로만 쓴다.** cmd 는 배치 파일을 콘솔 코드 페이지(CP949)로 읽으므로 UTF-8 한글 주석이 줄 해석을 깨뜨릴 수 있다.
   `.gitattributes` 로 `*.bat` 은 CRLF, `*.sh` 는 LF 로 고정했다.
 
-## 2.15 기동 매개변수와 HTTPS 설계 (1.7 절. 잠정, 단계 10 에서 구현)
+## 2.15 기동 매개변수와 HTTPS (1.7 절, 단계 10)
 
 ### 기동 매개변수
 * 형식: `java -jar gitcafe.jar [-p 포트 | --port 포트 | --port=포트] [-h | --help]`
 * "초기설정이 아예 안 되어 있을 때" 는 **초기설정(마스터 관리자 생성)을 하기 전**으로 해석한다. (`.gitcafe` 가 없는 처음 실행 포함)
   * 초기설정 전이면 매개변수의 포트로 서버를 띄우고, 그 값을 `gitcafe.properties` 의 `server.port` 에 저장한다.
-    다음 실행부터는 매개변수 없이도 그 포트를 쓴다. `gitcafe.properties` 가 없으면 그 포트로 새로 만든다.
+    포트를 열 수 있을 때만 저장하고 첫 연결을 처리하기 전에 완료한다. 다음 실행부터는 매개변수 없이도 그 포트를 쓴다.
   * **초기설정 뒤에는 매개변수의 포트로 띄우되 설정 파일에는 저장하지 않는다.** (그 실행에만 유효. 1.7 절 결정 1)
     콘솔과 파일 로그에 "이번 실행에만 포트 N 을 씁니다. 저장된 포트는 M 입니다" 를 남긴다.
     실행 환경의 `ServerConfig`(지금 실행 중인 값)에는 매개변수 포트를 넣고 파일은 그대로 두므로,
@@ -540,23 +545,27 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   * 관리 > 기본 설정 화면에 SSL 사용 여부, 인증서 주체(CN), 만료일을 **읽기 전용**으로 보여준다. 인증서 경로는 화면에서 바꾸지 않는다. (파일에서만)
   * 정보수정의 git 안내: 자체 서명 인증서이면 git 이 그 인증서를 믿도록 `git config --global http.{서버}/.sslCAInfo {인증서 경로}` 를 안내한다.
     (`http.sslVerify=false` 는 안내하지 않는다)
-* **구현할 때 주의**: 지금 `ServerConfig.save()` 는 포트와 바인딩 주소만 새로 써서 파일의 다른 항목을 지운다.
-  관리 > 기본 설정에서 포트를 저장하면 SSL 설정이 사라지므로, 다른 항목을 보존하도록 먼저 고친다.
+* `ServerConfig.save()` 는 파일의 포트와 바인딩 주소만 바꾸고 주석, SSL 항목과 다른 설정을 보존한다.
 * 백업/복원: **인증서 파일은 백업에 넣지 않는다.** (1.7 절 결정 4. `~/.gitcafe/ssl/` 에 있어도 넣지 않으며 백업 형식은 바꾸지 않는다)
   `gitcafe.properties` 는 지금처럼 백업에 들어가므로 SSL 설정 항목(경로, 키 저장소 비밀번호)은 함께 복원된다.
   다른 PC 에 복원하면 인증서 파일을 같은 경로에 따로 옮겨 두어야 하며, 없으면 위 규칙대로 기동하지 않고 콘솔에 알린다.
   이 점을 README 의 백업과 복원 절에 적는다.
 * 키 저장소 비밀번호는 `gitcafe.properties` 에 평문으로 저장된다. 이 파일은 백업에도 들어가므로, README 의 보안 참고 사항에 함께 적는다.
 
+## 2.16 실행 스크립트와 라이선스 표시 (1.8 절, 단계 11)
+* Maven 의 기존 스크립트 복사 설정으로 `target/run.sh`, `target/run.bat` 을 배포한다.
+  현재 작업 디렉토리와 관계없이 스크립트 옆의 jar 를 선택하며, 백업·복원과 같은 환경 변수로 바꿀 수 있다.
+* 공통 레이아웃의 바닥글은 짧은 화면에서도 뷰포트 하단에 닿고, 긴 화면에서는 본문 뒤에 나타난다.
+  `License` 버튼은 `dialog` 를 열고 선택한 라이선스 원문을 JAR 리소스에서 불러온다.
+  JGit 고지의 HTML 은 텍스트로 표시한다. 목록 밖의 리소스 요청은 404 로 응답한다.
+
 -------------------------------------------------------------
 
-# 3. 미결정 사항 (사용자 확인 필요)
+# 3. 사용자 확인 사항
 
-* **README 의 표 렌더링** (단계 5 에서 발견): commonmark 기본 기능에는 GFM 표가 없어 `| a | b |` 가 글자 그대로 보인다.
-  `org.commonmark:commonmark-ext-gfm-tables:0.21.0` (BSD-2-Clause, commonmark 와 같은 버전) 을 추가할지 사용자 확인이 필요하다.
-  추가하면 Java 8 지원 여부(class major)와 라이선스를 2.1 절 방식으로 확인하고 LICENSE, NOTICE, licenses/, README 표를 함께 고친다.
-
-해결된 항목 기록
+* **README 의 표 렌더링**: 사용자가 2026-11-30 에 확장 라이브러리 추가를 승인했다. 배포 JAR 의 클래스는 major 51 이며,
+  확장의 라이선스 원문은 기존 `licenses/commonmark-java-LICENSE.txt` 와 일치한다. LICENSE, NOTICE 와 두 README 에 반영했다.
+* **게시글의 외부 이미지**: 사용자가 2026-11-30 에 현재처럼 허용하도록 결정했다.
 * 단계 10 의 네 가지 (2026-11-30) → 초기설정 뒤 `-p` 는 그 실행에만 우선 적용(저장 안 함), 쓸 수 없는 인증서는 기동 중단과 콘솔 출력,
   HTTP→HTTPS 전환 기능 없음, 인증서는 백업하지 않음 (1.7 절)
 * 토큰 저장 방식 → 평문 저장, 언제든 조회 가능 (1.2 절)
@@ -572,7 +581,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | 패키지 | 역할 | 상태 |
 |---|---|---|
 | `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` (설정, DB, 로그, 세션, 로그인 등 공유 객체) | 구현됨 |
-| `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
+| `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `StartupOptions`(기동 인자), `ServerTls`와 `PemKey`(인증서·키), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
 | `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `RepoPermDao`, `TokenDao`, `LogDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`, `RepoPermission`, `LogEntry`), `PermType`, `LogSearch`(로그 검색 조건) | 구현됨 |
 | `.repo` | `RepoRole`(역할), `RepoAccess`(권한 판정), `RepoService`(저장소 생성/삭제: DB + 디렉토리), `RepoPermissions`(권한 부여, 소유자 변경 규칙), `RepoException` | 구현됨 |
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
@@ -781,8 +790,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
     * (낮음) 로그인 ID 칸에 잘못 붙여 넣은 비밀번호가 로그(로그 조회 화면)에 남았다 → 없는 ID 는 ID 형식에 맞을 때만 그대로, 아니면 길이만 남긴다.
     * (참고) 사용자를 지우고 같은 ID 로 다시 만들면 예전 오입력 기록이 남았다 → 삭제할 때 그 ID 의 오입력 기록도 지운다.
     * (참고) 잠긴 사용자를 저장소 소유자로 지정할 수 있었다 → 거부한다.
-  * 그대로 둔 것: 게시글 Markdown 의 외부 이미지는 CSP(`img-src http: https:`)가 허용하므로 글을 연 사람의 IP 가 그 이미지 서버에 보인다.
-    README 의 외부 배지 이미지 등을 위해 허용한 것이며, 막으려면 게시글에서만 외부 이미지를 지우는 방법이 있다. (필요하면 사용자 결정)
+  * 게시글 Markdown 의 외부 이미지는 사용자 결정에 따라 허용한다. (3 절)
   * 확인한 것: 모든 상태 변경은 POST + CSRF, 화면 값은 모두 이스케이프(템플릿 `{{}}`/`{{#}}`, `Html.escape`), SQL 은 모두 PreparedStatement,
     경로 변수와 저장소 고유ID 형식 검사, 권한 규칙(2.11, 2.12 절), 잠금/삭제/비밀번호 변경 시 세션 종료, 토큰과 비밀번호는 로그에 없음.
 - [x] 사용 안내 문서 (README.md: 빌드, 실행, git 설정 방법)
@@ -796,13 +804,19 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 ## 단계 10. 기동 매개변수와 HTTPS (1.7 절, 2.15 절)
 - [x] 명령줄 매개변수 해석 (`-p`/`--port`, `-h`/`--help`), 잘못된 값은 사용법 출력 후 종료 코드 2
 - [x] 초기설정 전이면 매개변수 포트로 기동하고 `gitcafe.properties` 에 저장, 초기설정 뒤에는 그 실행에만 매개변수 포트 사용(저장 안 함)
-- [ ] `ServerConfig`: SSL 항목 읽기, 저장할 때 다른 항목(SSL, 주석) 보존
-- [ ] 인증서 불러오기: 키 저장소(PKCS12, JKS), PEM(인증서, 개인키 PKCS#8/PKCS#1/EC, 중간 인증서), 쓸 수 없으면 문제를 콘솔에 출력하고 기동 중단
-- [ ] HTTPS 서버 (`SSLServerSocket`, TLS 1.2 이상), 만료 인증서 경고
-- [ ] https 반영: clone 주소, 정보수정 git 설정 명령과 자체 서명 인증서 안내, 쿠키 `Secure`, 기본 설정 화면의 SSL 상태(읽기 전용), 화면 문구 두 언어
-- [ ] 검사: keytool/openssl 로 시험 인증서(PKCS12, PEM) 만들기, 매개변수 포트(초기설정 전 저장, 초기설정 뒤 그 실행에만),
+- [x] `ServerConfig`: SSL 항목 읽기, 저장할 때 다른 항목(SSL, 주석) 보존
+- [x] 인증서 불러오기: 키 저장소(PKCS12, JKS), PEM(인증서, 개인키 PKCS#8/PKCS#1/EC, 중간 인증서), 쓸 수 없으면 문제를 콘솔에 출력하고 기동 중단
+- [x] HTTPS 서버 (`SSLServerSocket`, TLS 1.2 이상), 만료 인증서 경고
+- [x] https 반영: clone 주소, 정보수정 git 설정 명령과 자체 서명 인증서 안내, 쿠키 `Secure`, 기본 설정 화면의 SSL 상태(읽기 전용), 화면 문구 두 언어
+- [x] 검사: keytool/openssl 로 시험 인증서(PKCS12, PEM) 만들기, 매개변수 포트(초기설정 전 저장, 초기설정 뒤 그 실행에만),
       HTTPS 로 웹 화면과 git clone/push, 잘못된 인증서의 기동 중단과 콘솔 출력, 백업에 인증서가 들어가지 않음, Java 8 / 최신 Java
-- [ ] 문서: README 두 언어판(실행 매개변수, HTTPS 설정, 보안 참고 사항, 인증서는 백업되지 않는다는 점), PROGRESS 인수인계
+- [x] 문서: README 두 언어판(실행 매개변수, HTTPS 설정, 보안 참고 사항, 인증서는 백업되지 않는다는 점), PROGRESS 인수인계
+- [x] 사용자 승인 사항: 저장소 README 의 GFM 표 렌더링과 라이선스 고지 갱신, 게시글 외부 이미지 허용 유지
+
+## 단계 11. 실행 스크립트와 라이선스 바닥글 (1.8 절, 2.16 절)
+- [ ] 배포용 `run.sh` 및 `run.bat` 추가, 기동 매개변수와 종료 코드 전달
+- [ ] 공통 바닥글과 라이선스 레이어 팝업, GitCafe 및 의존 라이브러리 라이선스 원문
+- [ ] 배포 형태의 실행 스크립트와 브라우저 동작 확인, README 두 언어판과 인수인계 갱신
 
 -------------------------------------------------------------
 
@@ -810,13 +824,17 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 9 완료)
-* **모든 단계가 끝났다.** AGENTS.md 의 기능과 1.6 절의 추가 요구사항(영어/한국어 화면, 백업/복원 스크립트)을 구현하고 검증했다.
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 10 완료)
+* AGENTS.md 의 기능과 1.6 절의 추가 요구사항(영어/한국어 화면, 백업/복원 스크립트)을 구현하고 검증했다.
   * 화면 언어: 브라우저 언어 설정 → 상단 바 언어 선택(localStorage 저장). 설계는 2.13 절, 문구는 `i18n/*.properties`.
   * 백업/복원: `target/gitcafe-backup.sh|.bat`, `gitcafe-restore.sh|.bat` (GitCafe 를 종료한 뒤 실행). 설계는 2.14 절.
   * 보안 점검 결과와 수정 내용은 단계 9 체크리스트에 있다.
-* **다음 작업은 단계 10 (기동 매개변수로 포트 지정, gitcafe.properties 의 인증서로 HTTPS 적용)이다.** 요구사항은 1.7 절, 설계안은 2.15 절이며
-  아직 코드는 고치지 않았다. README 는 구현한 뒤에 고친다.
+* **단계 10을 완료했다.** 초기설정 전에는 성공적으로 연 포트를 첫 요청 전에 저장한다. 초기설정 뒤에는 그 실행의 포트만 바뀐다.
+  `ServerTls` 가 설정을 검증하며, `HttpServer` 는 HTTPS 요청을 기존 HTTP 파서에 전달한다.
+  백업은 설정 파일을 보존하고 인증서, 키 저장소와 개인키는 저장소 디렉토리 안에 있더라도 제외한다.
+  * `startup_test.py` 를 Java 8(1.8.0_202)과 Java 25 에서 실행해 포트 옵션, JKS/PKCS12/RSA PKCS#8·PKCS#1/EC SEC1, 중간 인증서,
+    TLS 1.1 거부, HTTPS clone/push, 양쪽 언어 화면, 쿠키, 잘못된 인증서 설정의 기동 중단, 만료 경고, 백업 제외를 확인했다.
+  * README 의 GFM 표는 승인된 확장으로 처리하며 표 안의 상대 링크도 웹 검사에서 확인한다. 게시글의 외부 이미지 허용은 유지한다.
   * **커밋 규칙 (사용자 지정, 2026-11-30)**: 작업 단위(체크리스트 항목 또는 그 묶음)가 끝날 때마다 "5. 진행 상황" 에 완료 표시를 하고 바로 커밋한다.
     커밋 메시지는 "단계 N: 작업 내용" 형식이고, 단계의 마지막 작업이면 "단계 N 완료: ..." 로 쓴다.
   * 게시판(`/board/...`)에서 글 목록(쪽 나누기), 읽기, 쓰기, 수정, 삭제를 할 수 있다. 정해진 사항은 2.11 절에 있다.
@@ -830,7 +848,6 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 2.9 절(단계 5), 2.10 절(단계 6), 패키지 구성은 4.1 절, 주소는 4.3 절에 있다.
   * PowerShell 용 Git 설정 명령은 셸의 인자 전달 방식에 맞춰 빈 helper 를 등록한다. (1.5 절)
     닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없다. (2.8 절)
-  * **미결정 사항 1건**: README 의 표 렌더링을 위한 라이브러리 추가 여부 (3 절)
 * 소스 구조는 Maven 표준(1.1 절)이다. 리소스의 클래스패스 경로: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
   (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`). Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
 * **통합 테스트가 두 벌 있다.** 기반/HTTP 서버용(`run-integration-tests.sh`)과 웹 화면용(`run-web-tests.sh`). (6.2 절)
@@ -958,6 +975,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `src/test/scripts/run-jar-test.sh` | **배포 형태 그대로** `java -jar target/gitcafe.jar` 를 임시 홈으로 띄워 처음 실행, 재기동, `.gitcafe` 삭제 후 초기화를 검사한다 (포트 18083) |
 | `src/test/scripts/jar_test.py` | 위 스크립트가 단계별(fresh, setup, persisted)로 부르는 HTTP/git 검사 |
 | `src/test/scripts/run-backup-test.sh` | `target/gitcafe-backup.sh`, `gitcafe-restore.sh`, `.bat` 을 실제로 실행해 백업/복원을 검사한다 (포트 18084, `jar_test.py` 를 같이 씀) |
+| `src/test/scripts/startup_test.py` | 임시 키 저장소와 PEM 인증서를 만들어 포트 옵션, HTTPS, Git 전송, 설정 보존, 백업 제외를 검사한다. 실행할 JDK 의 keytool 과 OpenSSL 이 필요하다 |
 * 실행 방법 (Git Bash, 프로젝트 루트에서)
   ```
   mvn package
@@ -967,6 +985,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   bash src/test/scripts/run-web-tests.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                # Java 8
   bash src/test/scripts/run-jar-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                 # 실행 jar, Java 8
   bash src/test/scripts/run-backup-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"              # 백업/복원, Java 8
+  python -B src/test/scripts/startup_test.py "C:/Program Files/Java/jdk1.8.0_202/bin/java.exe" "C:/Program Files/Git/usr/bin/openssl.exe"
   ```
   모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
 * 필요한 도구: bash, curl, python, git. 임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work`, `target/backup-work` 아래에만 만든다.
@@ -993,13 +1012,8 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. **단계 10: 기동 매개변수(`-p`)와 HTTPS** (1.7 절 요구사항, 2.15 절 설계안, 5 절 체크리스트)
-   * 사용자가 정한 네 가지(1.7 절)를 따른다.
-   * 먼저 `ServerConfig.save()` 가 다른 항목을 보존하도록 고친 뒤 SSL 항목을 추가한다.
-2. 사용자가 정할 것 (단계 10 과 별개):
-   * README 의 표 렌더링용 라이브러리 추가 여부 (3 절)
-   * 게시글의 외부 이미지 허용 여부 (단계 9 보안 점검의 "그대로 둔 것")
-3. 기능을 고치면 웹 검사(`run-web-tests.sh`)를 Java 8 과 최신 Java 양쪽으로 돌린다. 화면 문구를 바꾸면 두 언어 파일을 함께 고친다.
+1. 단계 11의 배포용 실행 스크립트와 대시보드 라이선스 바닥글을 마무리한다. (1.8 절, 2.16 절)
+2. 기능을 고치면 웹 검사(`run-web-tests.sh`)를 Java 8 과 최신 Java 양쪽으로 돌린다. 화면 문구를 바꾸면 두 언어 파일을 함께 고친다.
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

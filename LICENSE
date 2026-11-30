@@ -260,7 +260,8 @@ Website      : https://www.slf4j.org/
 License file : licenses/SLF4J-LICENSE.txt
 
 -------------------------------------------------------------------------------
-Library      : commonmark-java 0.21.0 (org.commonmark:commonmark)
+Library      : commonmark-java 0.21.0 (org.commonmark:commonmark,
+               org.commonmark:commonmark-ext-gfm-tables)
 Copyright    : Copyright (c) 2015, Atlassian Pty Ltd
 License      : BSD 2-Clause License
 Website      : https://github.com/commonmark/commonmark-java
