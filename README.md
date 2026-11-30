@@ -5,7 +5,8 @@
 GitCafe is a self-hosted Git server with a web dashboard, written in pure Java.
 Run it on your own PC or local network and use it as a remote for `git clone`, `pull` and `push`,
 like a small, private GitHub.
-
+It is useful in a network-isolated environment where internet access is not possible.
+    
 It is a single executable jar. It needs only a Java runtime: no system `git`, no servlet container,
 no external database server.
 
