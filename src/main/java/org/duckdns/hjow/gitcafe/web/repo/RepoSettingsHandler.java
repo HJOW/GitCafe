@@ -17,6 +17,7 @@ import org.duckdns.hjow.gitcafe.http.HttpResponse;
 import org.duckdns.hjow.gitcafe.http.HttpStatus;
 import org.duckdns.hjow.gitcafe.log.LogType;
 import org.duckdns.hjow.gitcafe.repo.RepoException;
+import org.duckdns.hjow.gitcafe.repo.RepoPermissions;
 import org.duckdns.hjow.gitcafe.util.Validators;
 import org.duckdns.hjow.gitcafe.web.Layout;
 import org.duckdns.hjow.gitcafe.web.Web;
@@ -108,30 +109,7 @@ public final class RepoSettingsHandler {
         } else if (type == null) {
             error = "권한 종류를 골라 주세요.";
         } else {
-            error = db.execute(conn -> {
-                User target = UserDao.findByUserId(conn, userId);
-                if (target == null) {
-                    return "ID 가 " + userId + " 인 사용자가 없습니다.";
-                }
-                if (target.getUserNo() == repo.getOwnerNo()) {
-                    return "소유자는 이미 모든 권한이 있습니다.";
-                }
-                if (target.isMaster()) {
-                    return "마스터 관리자는 이미 모든 저장소에 접근할 수 있습니다.";
-                }
-                if (RepoPermDao.find(conn, repo.getRepoNo(), target.getUserNo()) != null) {
-                    return "이미 목록에 있는 사용자입니다. 목록에서 권한 종류를 바꿔 주세요.";
-                }
-                try {
-                    RepoPermDao.insert(conn, repo.getRepoNo(), target.getUserNo(), type);
-                } catch (SQLException e) {
-                    if (Database.isUniqueViolation(e)) {
-                        return "이미 목록에 있는 사용자입니다. 목록에서 권한 종류를 바꿔 주세요.";
-                    }
-                    throw e;
-                }
-                return null;
-            });
+            error = db.execute(conn -> RepoPermissions.grant(conn, repo, userId, type));
         }
         if (error != null) {
             renderUsers(request, response, repo, error, userId);
@@ -287,38 +265,8 @@ public final class RepoSettingsHandler {
     private void renderUsers(HttpRequest request, HttpResponse response, final RepoInfo repo, String error,
             String userId) throws Exception {
         List<RepoPermission> perms = context.getDatabase().execute(conn -> RepoPermDao.listForRepo(conn, repo.getRepoNo()));
-        String csrf = Layout.csrfInput(request);
-        StringBuilder sb = new StringBuilder(2048);
-        sb.append("<section class=\"gc-card\"><h2>사용자 관리</h2>")
-                .append("<p class=\"gc-muted\">이 저장소에 접근할 수 있는 사용자입니다. 소유자와 마스터 관리자는 목록에 나오지 않습니다.</p>");
-        if (perms.isEmpty()) {
-            sb.append("<p>아직 권한을 받은 사용자가 없습니다.</p>");
-        } else {
-            sb.append("<table class=\"gc-table\"><thead><tr><th>ID</th><th>닉네임</th><th>권한</th><th></th></tr></thead><tbody>");
-            for (RepoPermission perm : perms) {
-                String userNo = String.valueOf(perm.getUserNo());
-                sb.append("<tr><td>").append(Html.escape(perm.getUserId())).append("</td><td>")
-                        .append(Html.escape(perm.getNickname())).append("</td><td>")
-                        .append("<form method=\"post\" action=\"").append(RepoPages.settingsUrl(repo, "users/update"))
-                        .append("\" class=\"gc-row-form\">").append(csrf)
-                        .append("<input type=\"hidden\" name=\"userNo\" value=\"").append(userNo).append("\">")
-                        .append(permSelect(perm.getType()))
-                        .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-secondary\">변경</button></form></td><td>")
-                        .append("<form method=\"post\" action=\"").append(RepoPages.settingsUrl(repo, "users/remove"))
-                        .append("\" class=\"gc-row-form\" data-confirm=\"")
-                        .append(Html.escape(perm.getUserId() + " 사용자의 권한을 철회할까요?")).append("\">").append(csrf)
-                        .append("<input type=\"hidden\" name=\"userNo\" value=\"").append(userNo).append("\">")
-                        .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-danger\">삭제</button></form></td></tr>");
-            }
-            sb.append("</tbody></table>");
-        }
-        sb.append("<h3 class=\"gc-subtitle\">사용자 추가</h3><form method=\"post\" action=\"")
-                .append(RepoPages.settingsUrl(repo, "users/add")).append("\" class=\"gc-row-form gc-add-form\">").append(csrf)
-                .append("<input type=\"text\" name=\"userId\" value=\"").append(Html.escape(userId))
-                .append("\" placeholder=\"사용자 ID\" aria-label=\"추가할 사용자 ID\" required maxlength=\"40\">")
-                .append(permSelect(PermType.READ))
-                .append("<button type=\"submit\" class=\"gc-button gc-button-small\">추가</button></form></section>");
-        renderFrame(request, response, repo, USERS, Layout.alert(true, error), sb.toString());
+        String body = RepoPermissionView.section(request, "사용자 관리", RepoPages.settingsUrl(repo, USERS), perms, userId);
+        renderFrame(request, response, repo, USERS, Layout.alert(true, error), body);
     }
 
     /**
@@ -366,22 +314,5 @@ public final class RepoSettingsHandler {
                 "alert", alertHtml,
                 "body", bodyHtml));
         response.sendHtml(layout.page(request, repo.getDisplayName() + " 설정", content));
-    }
-
-    /**
-     * 권한 종류 선택 상자 HTML 을 만든다.
-     *
-     * @param selected 처음에 선택해 둘 권한
-     * @return 선택 상자 HTML
-     */
-    private static String permSelect(PermType selected) {
-        StringBuilder sb = new StringBuilder(160);
-        sb.append("<select name=\"permType\" aria-label=\"권한 종류\">");
-        for (PermType type : PermType.values()) {
-            sb.append("<option value=\"").append(type.name()).append('"').append(type == selected ? " selected" : "")
-                    .append('>').append(type.getLabel()).append("</option>");
-        }
-        sb.append("</select>");
-        return sb.toString();
     }
 }

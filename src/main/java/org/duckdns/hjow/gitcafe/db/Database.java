@@ -174,6 +174,23 @@ public final class Database {
     }
 
     /**
+     * 예외가 외래 키 제약 위반(다른 행이 참조하고 있는 행을 지우려 한 경우 등) 때문에 생긴 것인지 확인한다.
+     * 소유한 저장소가 있는 사용자를 지우려 한 경우를 알아내는 데 쓴다.
+     *
+     * @param e 확인할 예외
+     * @return 외래 키 제약 위반이면 true
+     */
+    public static boolean isForeignKeyViolation(SQLException e) {
+        for (SQLException current = e; current != null; current = current.getNextException()) {
+            String state = current.getSQLState();
+            if ("23503".equals(state) || "23506".equals(state)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * GitCafe 테이블이 만들어져 있는지 확인한다. 초기설정 전에는 false 이다.
      *
      * @return 테이블이 있으면 true. DB 가 닫혀 있거나 확인에 실패하면 false.

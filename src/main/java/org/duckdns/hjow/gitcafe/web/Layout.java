@@ -51,6 +51,19 @@ public final class Layout {
     }
 
     /**
+     * 관리 메뉴의 2레벨 항목을 반환한다. 관리 화면의 옆 메뉴를 만드는 데 쓴다.
+     *
+     * @return {주소, 이름} 의 목록 (복사본이므로 고쳐도 된다)
+     */
+    public static String[][] adminMenu() {
+        String[][] copy = new String[ADMIN_MENU.length][];
+        for (int i = 0; i < ADMIN_MENU.length; i++) {
+            copy[i] = ADMIN_MENU[i].clone();
+        }
+        return copy;
+    }
+
+    /**
      * 완성된 화면 HTML 을 만든다. 로그인한 요청이면 네비게이션 바와 플래시 안내 문구가 들어간다.
      *
      * @param request     요청

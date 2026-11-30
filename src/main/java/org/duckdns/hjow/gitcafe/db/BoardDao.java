@@ -11,7 +11,8 @@ import java.util.List;
 /**
  * GC_BOARD 테이블(게시판)을 읽고 쓰는 메소드 모음.
  *
- * <p>호출한 쪽이 넘겨준 연결을 쓰고, 연결을 닫거나 커밋하지 않는다.</p>
+ * <p>호출한 쪽이 넘겨준 연결을 쓰고, 연결을 닫거나 커밋하지 않는다.
+ * 시스템 게시판(공지사항)은 {@link #delete(Connection, long)} 로 지워지지 않는다.</p>
  */
 public final class BoardDao {
 
@@ -88,6 +89,75 @@ public final class BoardDao {
                 SELECT + " WHERE IS_SYSTEM = TRUE ORDER BY BOARD_NO FETCH FIRST 1 ROWS ONLY");
              ResultSet rs = ps.executeQuery()) {
             return rs.next() ? read(rs) : null;
+        }
+    }
+
+    /**
+     * 게시판 일련번호로 게시판을 찾는다.
+     *
+     * @param conn    DB 연결
+     * @param boardNo 게시판 일련번호
+     * @return 게시판. 없으면 null.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static Board findByNo(Connection conn, long boardNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(SELECT + " WHERE BOARD_NO = ?")) {
+            ps.setLong(1, boardNo);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? read(rs) : null;
+            }
+        }
+    }
+
+    /**
+     * 표시 순서의 최댓값을 구한다. 새 게시판의 기본 표시 순서(최댓값 + 1)를 정하는 데 쓴다.
+     *
+     * @param conn DB 연결
+     * @return 표시 순서의 최댓값. 게시판이 없으면 0.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static int maxSortOrder(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COALESCE(MAX(SORT_ORDER), 0) FROM GC_BOARD");
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    /**
+     * 게시판의 설정(이름, 표시 순서, 관리자만 등록 허용 여부)을 바꾼다. 시스템 게시판 여부는 바꾸지 않는다.
+     *
+     * @param conn           DB 연결
+     * @param boardNo        게시판 일련번호
+     * @param name           새 이름
+     * @param sortOrder      새 표시 순서
+     * @param adminOnlyWrite 관리자만 글을 등록할 수 있게 하려면 true
+     * @return 바뀐 행이 있으면 true. 없는 게시판이면 false.
+     * @throws SQLException 수정에 실패한 경우
+     */
+    public static boolean update(Connection conn, long boardNo, String name, int sortOrder, boolean adminOnlyWrite)
+            throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE GC_BOARD SET NAME = ?, SORT_ORDER = ?, ADMIN_ONLY_WRITE = ? WHERE BOARD_NO = ?")) {
+            ps.setString(1, name);
+            ps.setInt(2, sortOrder);
+            ps.setBoolean(3, adminOnlyWrite);
+            ps.setLong(4, boardNo);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 게시판을 지운다. 게시글은 외래 키 설정에 따라 함께 지워진다. 시스템 게시판(공지사항)은 지우지 않는다.
+     *
+     * @param conn    DB 연결
+     * @param boardNo 게시판 일련번호
+     * @return 지운 행이 있으면 true. 없는 게시판이거나 시스템 게시판이면 false.
+     * @throws SQLException 삭제에 실패한 경우
+     */
+    public static boolean delete(Connection conn, long boardNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GC_BOARD WHERE BOARD_NO = ? AND IS_SYSTEM = FALSE")) {
+            ps.setLong(1, boardNo);
+            return ps.executeUpdate() > 0;
         }
     }
 

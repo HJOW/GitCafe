@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * GC_REPO 테이블(저장소)을 읽고 쓰는 메소드 모음. 조회 결과에는 소유자 닉네임이 함께 들어 있다.
@@ -89,6 +91,73 @@ public final class RepoDao {
         try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GC_REPO WHERE REPO_NO = ?")) {
             ps.setLong(1, repoNo);
             return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 저장소의 소유자를 바꾼다. (관리 &gt; 저장소 관리)
+     *
+     * @param conn    DB 연결
+     * @param repoNo  저장소 일련번호
+     * @param ownerNo 새 소유자의 사용자 일련번호
+     * @return 바뀐 행이 있으면 true
+     * @throws SQLException 수정에 실패한 경우
+     */
+    public static boolean updateOwner(Connection conn, long repoNo, long ownerNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE GC_REPO SET OWNER_NO = ? WHERE REPO_NO = ?")) {
+            ps.setLong(1, ownerNo);
+            ps.setLong(2, repoNo);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 사용자가 소유한 저장소 수를 센다. 사용자를 지우기 전에 확인한다.
+     *
+     * @param conn   DB 연결
+     * @param userNo 사용자 일련번호
+     * @return 소유한 저장소 수
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static int countOwnedBy(Connection conn, long userNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM GC_REPO WHERE OWNER_NO = ?")) {
+            ps.setLong(1, userNo);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        }
+    }
+
+    /**
+     * 사용자별 소유 저장소 수를 센다. (관리 &gt; 사용자 관리 화면)
+     *
+     * @param conn DB 연결
+     * @return 사용자 일련번호 → 소유 저장소 수. 저장소가 없는 사용자는 들어 있지 않다.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static Map<Long, Integer> countOwnedByAll(Connection conn) throws SQLException {
+        Map<Long, Integer> counts = new HashMap<Long, Integer>();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT OWNER_NO, COUNT(*) FROM GC_REPO GROUP BY OWNER_NO");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                counts.put(Long.valueOf(rs.getLong(1)), Integer.valueOf(rs.getInt(2)));
+            }
+        }
+        return counts;
+    }
+
+    /**
+     * 사용자가 소유한 저장소 목록을 반환한다. (관리 &gt; 사용자 관리의 사용자 화면)
+     *
+     * @param conn   DB 연결
+     * @param userNo 사용자 일련번호
+     * @return 저장소 목록 (이름 순서). 없으면 빈 목록.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static List<RepoInfo> listOwnedBy(Connection conn, long userNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(SELECT + " WHERE r.OWNER_NO = ?" + ORDER)) {
+            ps.setLong(1, userNo);
+            return readList(ps);
         }
     }
 

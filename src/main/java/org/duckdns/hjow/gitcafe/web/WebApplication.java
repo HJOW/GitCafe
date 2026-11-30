@@ -9,6 +9,9 @@ import org.duckdns.hjow.gitcafe.http.HttpHandler;
 import org.duckdns.hjow.gitcafe.http.Router;
 import org.duckdns.hjow.gitcafe.http.StaticResourceHandler;
 import org.duckdns.hjow.gitcafe.web.account.ProfileHandler;
+import org.duckdns.hjow.gitcafe.web.admin.AdminRepoHandler;
+import org.duckdns.hjow.gitcafe.web.admin.AdminUserHandler;
+import org.duckdns.hjow.gitcafe.web.board.BoardHandler;
 import org.duckdns.hjow.gitcafe.web.repo.RepoCreateHandler;
 import org.duckdns.hjow.gitcafe.web.repo.RepoSettingsHandler;
 import org.duckdns.hjow.gitcafe.web.repo.RepoViewHandler;
@@ -111,11 +114,50 @@ public final class WebApplication {
         router.post("/git/{repo}/" + GitHttpHandler.UPLOAD, git);
         router.post("/git/{repo}/" + GitHttpHandler.RECEIVE, git);
 
-        // 아직 만들지 않은 화면은 "준비 중" 으로 연결해 둔다. (게시판: 단계 7, 관리: 단계 8)
-        router.get("/board/{boardNo}", new ComingSoonHandler(layout, "게시판"));
-        for (String[] item : Layout.ADMIN_MENU) {
-            router.get(item[0], new ComingSoonHandler(layout, item[1]));
-        }
+        BoardHandler board = new BoardHandler(context, layout);
+        router.get("/board/{boardNo}", board::list);
+        router.get("/board/{boardNo}/new", board::writeForm);
+        router.post("/board/{boardNo}/new", board::create);
+        router.get("/board/{boardNo}/{postNo}", board::view);
+        router.get("/board/{boardNo}/{postNo}/edit", board::editForm);
+        router.post("/board/{boardNo}/{postNo}/edit", board::update);
+        router.post("/board/{boardNo}/{postNo}/delete", board::delete);
+
+        registerAdminRoutes(router);
+    }
+
+    /**
+     * 관리 메뉴(/admin/...)의 주소와 핸들러를 연결한다. 모든 주소는 {@link AdminFilter} 가 마스터 관리자만 통과시킨다.
+     *
+     * @param router 등록할 라우터
+     */
+    private void registerAdminRoutes(Router router) {
+        router.get(AdminFilter.ADMIN_PATH, (request, response) -> response.redirect("/admin/users"));
+
+        AdminUserHandler users = new AdminUserHandler(context, layout);
+        router.get("/admin/users", users::list);
+        router.post("/admin/users/new", users::create);
+        router.get("/admin/users/{userNo}", users::detail);
+        router.post("/admin/users/{userNo}/profile", users::updateProfile);
+        router.post("/admin/users/{userNo}/password", users::changePassword);
+        router.post("/admin/users/{userNo}/token/revoke", users::revokeToken);
+        router.post("/admin/users/{userNo}/lock", users::lock);
+        router.post("/admin/users/{userNo}/unlock", users::unlock);
+        router.post("/admin/users/{userNo}/delete", users::delete);
+
+        AdminRepoHandler repos = new AdminRepoHandler(context, layout);
+        router.get("/admin/repos", repos::list);
+        router.get("/admin/repos/{id}", repos::detail);
+        router.post("/admin/repos/{id}/owner", repos::changeOwner);
+        router.post("/admin/repos/{id}/users/add", repos::addUser);
+        router.post("/admin/repos/{id}/users/update", repos::updateUser);
+        router.post("/admin/repos/{id}/users/remove", repos::removeUser);
+        router.post("/admin/repos/{id}/delete", repos::delete);
+
+        // 아직 만들지 않은 관리 화면은 "준비 중" 으로 연결해 둔다. (단계 8 진행 중)
+        router.get("/admin/boards", new ComingSoonHandler(layout, "게시판 관리"));
+        router.get("/admin/settings", new ComingSoonHandler(layout, "기본 설정"));
+        router.get("/admin/logs", new ComingSoonHandler(layout, "로그 조회"));
     }
 
     /**

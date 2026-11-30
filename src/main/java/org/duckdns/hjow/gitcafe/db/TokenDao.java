@@ -5,6 +5,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.duckdns.hjow.gitcafe.auth.SecureTokens;
 
@@ -39,6 +41,25 @@ public final class TokenDao {
                 return rs.next() ? new TokenInfo(rs.getString(1), rs.getTimestamp(2)) : null;
             }
         }
+    }
+
+    /**
+     * 토큰을 발급받은 사용자의 일련번호를 모두 반환한다. 관리 &gt; 사용자 관리 화면에서 토큰 발급 여부를 보여주는 데 쓴다.
+     * 토큰 값은 읽지 않는다.
+     *
+     * @param conn DB 연결
+     * @return 토큰이 있는 사용자의 일련번호 집합
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static Set<Long> listUserNos(Connection conn) throws SQLException {
+        Set<Long> userNos = new HashSet<Long>();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT USER_NO FROM GC_TOKEN");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                userNos.add(Long.valueOf(rs.getLong(1)));
+            }
+        }
+        return userNos;
     }
 
     /**

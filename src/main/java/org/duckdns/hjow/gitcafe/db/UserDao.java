@@ -6,6 +6,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.duckdns.hjow.gitcafe.auth.PasswordHash;
 
@@ -216,6 +218,41 @@ public final class UserDao {
             ps.setBoolean(1, locked);
             ps.setTimestamp(2, new Timestamp(System.currentTimeMillis()));
             ps.setLong(3, userNo);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /**
+     * 모든 사용자를 반환한다. 마스터 관리자가 맨 앞이고 나머지는 ID 순서이다. (관리 &gt; 사용자 관리 화면)
+     *
+     * @param conn DB 연결
+     * @return 사용자 목록
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static List<User> listAll(Connection conn) throws SQLException {
+        List<User> users = new ArrayList<User>();
+        try (PreparedStatement ps = conn.prepareStatement(SELECT + " ORDER BY IS_MASTER DESC, USER_ID");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                users.add(read(rs));
+            }
+        }
+        return users;
+    }
+
+    /**
+     * 사용자를 지운다. 토큰과 저장소 권한 행은 외래 키 설정에 따라 함께 지워지고, 게시글은 작성자가 비워진 채 남는다.
+     * 마스터 관리자는 지우지 않는다.
+     *
+     * @param conn   DB 연결
+     * @param userNo 사용자 일련번호
+     * @return 지운 행이 있으면 true. 마스터 관리자이거나 없는 사용자이면 false.
+     * @throws SQLException 삭제에 실패한 경우 (소유한 저장소가 있으면 외래 키 위반.
+     *                      {@link Database#isForeignKeyViolation(SQLException)} 로 구분)
+     */
+    public static boolean delete(Connection conn, long userNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GC_USER WHERE USER_NO = ? AND IS_MASTER = FALSE")) {
+            ps.setLong(1, userNo);
             return ps.executeUpdate() > 0;
         }
     }

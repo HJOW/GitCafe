@@ -411,9 +411,9 @@ def stage4():
     r = u2.post('/admin/users', {})
     check('일반 사용자의 관리 주소 POST 도 403', r.status == 403, r.status)
     r = m.get('/admin/users')
-    check('마스터는 관리 화면 접근 (준비 중)', r.status == 200 and '사용자 관리' in r.body and '준비 중' in r.body, r.status)
+    check('마스터는 관리 화면 접근', r.status == 200 and '사용자 목록' in r.body and '준비 중' not in r.body, r.status)
     r = u2.get('/board/%s' % boards[1][0])
-    check('게시판 메뉴 주소 (준비 중)', r.status == 200 and '준비 중' in r.body, r.status)
+    check('게시판 메뉴 주소: 게시판 목록 화면', r.status == 200 and '아직 게시글이 없습니다' in r.body, r.status)
 
     # --- 저장소 메뉴: DB 에 직접 넣어 확인하고 지운다 ---
     master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
@@ -1080,6 +1080,398 @@ def stage6():
 
 
 # =============================================================================================
+def stage7():
+    print('== 단계 7. 커뮤니티 (게시판)')
+    add_user('board_a', '글쓴이A', 'board_a@example.com', 'board-a-pass')
+    add_user('board_b', '글쓴이B', 'board_b@example.com', 'board-b-pass')
+    a = logged_in_client('board_a', 'board-a-pass')
+    b = logged_in_client('board_b', 'board-b-pass')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    notice_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = TRUE")
+    free_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = FALSE ORDER BY BOARD_NO")
+    free = '/board/%s' % free_no
+    update("DELETE FROM GC_POST")
+
+    # --- 목록과 글쓰기 권한 ---
+    r = a.get(free)
+    check('게시판 목록: 이름, 빈 안내, 글쓰기 버튼', r.status == 200 and '>자유 게시판</h1>' in r.body
+          and '아직 게시글이 없습니다' in r.body and ('href="%s/new">글쓰기</a>' % free) in r.body, r.status)
+    r = a.get('/board/%s' % notice_no)
+    check('관리자만 등록 게시판: 일반 사용자에게 글쓰기 버튼 없음, 안내', r.status == 200
+          and '/new">글쓰기' not in r.body and '관리자만 글을 쓸 수 있는 게시판' in r.body, r.status)
+    check('관리자만 등록 게시판: 일반 사용자 글쓰기 화면 403', a.get('/board/%s/new' % notice_no).status == 403)
+    r = a.post('/board/%s/new' % notice_no, {'title': 't', 'content': 'c'})
+    check('관리자만 등록 게시판: 일반 사용자 등록 403', r.status == 403 and q1("SELECT COUNT(*) FROM GC_POST") == '0', r.status)
+    r = m.get('/board/%s' % notice_no)
+    check('관리자만 등록 게시판: 마스터에게는 글쓰기 버튼', ('href="/board/%s/new">글쓰기</a>' % notice_no) in r.body)
+    for p in ['/board/999999', '/board/abc', '/board/0', '/board/01', free + '/999999', free + '/abc', free + '/1/x']:
+        check('없는 게시판/게시글 주소 404: ' + p, a.get(p).status == 404)
+
+    # --- 글쓰기 거부 ---
+    r = a.get(free + '/new')
+    check('글쓰기 화면', r.status == 200 and 'name="title"' in r.body and 'name="content"' in r.body
+          and ('action="%s/new"' % free) in r.body and 'Markdown' in r.body, r.status)
+    for form, expect in [({'title': '', 'content': '본문'}, '제목은 1자 이상'),
+                         ({'title': '   ', 'content': '본문'}, '제목은 1자 이상'),
+                         ({'title': 'x' * 256, 'content': '본문'}, '제목은 1자 이상'),
+                         ({'title': '제\x01목', 'content': '본문'}, '제목에는 제어 문자'),
+                         ({'title': '제목', 'content': '  \r\n '}, '본문을 입력해'),
+                         ({'title': '제목', 'content': 'x' * 20001}, '20000자 이하'),
+                         ({'title': '제목', 'content': '본\x07문'}, '본문에 쓸 수 없는')]:
+        r = a.post(free + '/new', form)
+        check('글쓰기 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+    r = a.post(free + '/new', {'title': '<b>"x"</b>', 'content': '</textarea><script>1</script>'})
+    check('거부 아님: 위험한 글자는 저장 후 이스케이프', r.status == 303, r.status)
+    update("DELETE FROM GC_POST")
+    r = a.post(free + '/new', {'title': '<b>"x"</b>', 'content': ' '})
+    check('거부 후 입력 값을 이스케이프해 다시 채움', '&lt;b&gt;&quot;x&quot;&lt;/b&gt;' in r.body and '<b>"x"</b>' not in r.body)
+    r = a.post(free + '/new', {'title': '제목', 'content': '본문'}, csrf=False)
+    check('CSRF 없는 글쓰기는 403', r.status == 403 and q1("SELECT COUNT(*) FROM GC_POST") == '0', r.status)
+
+    # --- 등록과 읽기 ---
+    content = ('**굵게**\n둘째 줄\n<script>alert(1)</script>\n[링크](javascript:alert(1))\n\n'
+               '```\ncode <b>\n```\n</textarea>끝')
+    r = a.post(free + '/new', {'title': '<i>첫</i> 글', 'content': content.replace('\n', '\r\n')})
+    post_no = q1("SELECT MAX(POST_NO) FROM GC_POST")
+    post = '%s/%s' % (free, post_no)
+    check('글 등록 후 글 화면으로 이동', r.status == 303 and r.location == post, r.location)
+    check('본문 줄바꿈은 LF 로 저장, 작성자 기록',
+          q1("SELECT POSITION(CHAR(13) IN CONTENT) FROM GC_POST WHERE POST_NO = %s" % post_no) == '0'
+          and q1("SELECT u.USER_ID FROM GC_POST p JOIN GC_USER u ON u.USER_NO = p.AUTHOR_NO") == 'board_a')
+    r = a.get(post)
+    check('글 읽기: 제목 이스케이프, 작성자, 등록 안내, Markdown', r.status == 200 and '&lt;i&gt;첫&lt;/i&gt; 글' in r.body
+          and '글쓴이A · ' in r.body and '게시글을 등록했습니다' in r.body and '<strong>굵게</strong>' in r.body
+          and '<br>' in r.body and 'code &lt;b&gt;' in r.body, r.status)
+    check('글 읽기: HTML 원문과 위험한 링크 무력화', '&lt;script&gt;alert(1)&lt;/script&gt;' in r.body
+          and 'javascript:' not in r.body and '<script>alert' not in r.body and '</textarea>끝' not in r.body)
+    check('작성자에게 수정, 삭제(확인 창) 버튼', ('href="%s/edit">수정</a>' % post) in r.body
+          and ('action="%s/delete"' % post) in r.body and 'data-confirm="이 게시글을 삭제할까요?' in r.body)
+    check('게시글 등록 ADMIN 로그', log_count('게시글 등록: 자유 게시판(#%s) 글 #%s %%' % (free_no, post_no), 'ADMIN') == 1)
+
+    r = b.get(post)
+    check('다른 사용자: 읽기 가능, 수정/삭제 버튼 없음', r.status == 200 and '/edit">수정' not in r.body
+          and '/delete"' not in r.body, r.status)
+    check('다른 사용자: 수정 화면 403', b.get(post + '/edit').status == 403)
+    check('다른 사용자: 수정 403', b.post(post + '/edit', {'title': 'x', 'content': 'y'}).status == 403)
+    check('다른 사용자: 삭제 403', b.post(post + '/delete', {}).status == 403
+          and q1("SELECT TITLE FROM GC_POST WHERE POST_NO = %s" % post_no) == '<i>첫</i> 글')
+    check('다른 게시판 주소로 글 접근은 404', a.get('/board/%s/%s' % (notice_no, post_no)).status == 404)
+
+    # --- 수정 ---
+    r = a.get(post + '/edit')
+    check('수정 화면: 기존 값 이스케이프, 본문 첫 줄 보존', r.status == 200 and 'value="&lt;i&gt;첫&lt;/i&gt; 글"' in r.body
+          and '>\n**굵게**' in r.body and '&lt;/textarea&gt;끝</textarea>' in r.body, r.status)
+    r = a.post(post + '/edit', {'title': '', 'content': 'y'})
+    check('수정 거부: 빈 제목', r.status == 200 and '제목은 1자 이상' in r.body and ('action="%s/edit"' % post) in r.body)
+    r = a.post(post + '/edit', {'title': '고친 제목', 'content': '\n    들여쓴 코드'})
+    check('수정 후 글 화면으로 이동', r.status == 303 and r.location == post, r.location)
+    r = a.get(post)
+    check('수정 결과와 수정 일시 표시', '고친 제목' in r.body and '(수정 ' in r.body and '<pre><code>들여쓴 코드' in r.body)
+    check('게시글 수정 ADMIN 로그', log_count('게시글 수정: 자유 게시판(#%s) 글 #%s %%' % (free_no, post_no), 'ADMIN') == 1)
+
+    # --- 목록 쪽 나누기 ---
+    for i in range(23):
+        update("INSERT INTO GC_POST (BOARD_NO, TITLE, CONTENT, AUTHOR_NO, CREATED_AT, UPDATED_AT) SELECT %s, '옛 글 %02d',"
+               " '숨은 본문 %02d', USER_NO, DATEADD('MINUTE', -%d, NOW()), NOW() FROM GC_USER WHERE USER_ID = 'board_b'"
+               % (free_no, i, i, 100 - i))
+    r = a.get(free)
+    rows = re.findall(r'<td class="gc-col-num">(\d+)</td>', r.body)
+    check('목록 1쪽: 24개 중 20개, 최근 글부터 큰 번호', '게시글 24개' in r.body and len(rows) == 20 and rows[0] == '24'
+          and rows[-1] == '5' and r.body.index('고친 제목') < r.body.index('옛 글 22'), rows[:2])
+    check('목록에는 본문이 나오지 않음', '숨은 본문' not in r.body)
+    check('쪽 이동 링크', ('href="%s?page=2">2</a>' % free) in r.body and 'aria-current="page">1<' in r.body
+          and ('href="%s?page=2">다음</a>' % free) in r.body)
+    r = a.get(free + '?page=2')
+    rows = re.findall(r'<td class="gc-col-num">(\d+)</td>', r.body)
+    check('목록 2쪽: 나머지 4개', rows == ['4', '3', '2', '1'] and '옛 글 00' in r.body
+          and ('href="%s?page=1">이전</a>' % free) in r.body, rows)
+    r = a.get(free + '?page=999')
+    check('범위를 넘는 쪽은 마지막 쪽', 'aria-current="page">2<' in r.body)
+    r = a.get(free + '?page=abc')
+    check('숫자가 아닌 쪽은 1쪽', 'aria-current="page">1<' in r.body)
+
+    # --- 마스터: 남의 글 수정, 삭제 ---
+    r = m.get(post)
+    check('마스터에게는 남의 글 수정, 삭제 버튼', ('href="%s/edit">수정</a>' % post) in r.body and ('action="%s/delete"' % post) in r.body)
+    r = m.post(post + '/edit', {'title': '마스터가 고침', 'content': '내용'})
+    check('마스터가 남의 글 수정, 로그에 작성자', r.status == 303
+          and log_count('게시글 수정: %마스터가 고침\' (작성자: 글쓴이A)', 'ADMIN') == 1, r.status)
+
+    # --- 관리자만 등록 허용으로 바뀐 게시판 ---
+    update("UPDATE GC_BOARD SET ADMIN_ONLY_WRITE = TRUE WHERE BOARD_NO = %s" % free_no)
+    r = a.get(post)
+    check('관리자만 등록 게시판이 되면 작성자는 수정 불가, 삭제는 가능', '/edit">수정' not in r.body
+          and ('action="%s/delete"' % post) in r.body and a.get(post + '/edit').status == 403
+          and a.post(post + '/edit', {'title': 'x', 'content': 'y'}).status == 403)
+    update("UPDATE GC_BOARD SET ADMIN_ONLY_WRITE = FALSE WHERE BOARD_NO = %s" % free_no)
+
+    # --- 공지사항: 마스터가 쓰면 로그인 직후 화면에 나온다 ---
+    r = m.post('/board/%s/new' % notice_no, {'title': '새 <공지>', 'content': '공지 **본문**'})
+    notice_post = q1("SELECT MAX(POST_NO) FROM GC_POST WHERE BOARD_NO = %s" % notice_no)
+    check('마스터의 공지 등록', r.status == 303 and r.location == '/board/%s/%s' % (notice_no, notice_post), r.location)
+    r = a.get('/')
+    check('로그인 직후 화면: 최근 공지와 글 링크', ('href="/board/%s/%s">새 &lt;공지&gt;</a>' % (notice_no, notice_post)) in r.body
+          and '공지 <strong>본문</strong>' in r.body)
+
+    # --- 삭제 ---
+    r = a.post(post + '/delete', {}, csrf=False)
+    check('CSRF 없는 삭제는 403', r.status == 403)
+    r = a.post(post + '/delete', {})
+    check('작성자 삭제 후 목록으로 이동', r.status == 303 and r.location == free
+          and q1("SELECT COUNT(*) FROM GC_POST WHERE POST_NO = %s" % post_no) == '0', r.location)
+    check('게시글 삭제 ADMIN 로그', log_count('게시글 삭제: 자유 게시판(#%s) 글 #%s %%' % (free_no, post_no), 'ADMIN') == 1)
+    check('지운 글은 404', a.get(post).status == 404 and a.post(post + '/delete', {}).status == 404)
+    other = q1("SELECT MAX(POST_NO) FROM GC_POST WHERE BOARD_NO = %s" % free_no)
+    r = m.post('%s/%s/delete' % (free, other), {})
+    check('마스터의 남의 글 삭제, 로그에 작성자', r.status == 303
+          and log_count('게시글 삭제: %(작성자: 글쓴이B)', 'ADMIN') == 1, r.status)
+    update("DELETE FROM GC_POST")
+
+
+# =============================================================================================
+def stage8_users():
+    print('== 단계 8-1. 관리 > 사용자 관리')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    r = m.get('/admin')
+    check('/admin 은 사용자 관리로 이동', r.status == 303 and r.location == '/admin/users', r.location)
+    r = m.get('/admin/users')
+    users = int(q1("SELECT COUNT(*) FROM GC_USER"))
+    check('사용자 목록: 사용자 수, 마스터 먼저, 상태 표시', r.status == 200 and ('%d명' % users) in r.body
+          and r.body.index(MASTER_ID) < r.body.index('board_a') and 'gc-badge-ok">마스터<' in r.body
+          and 'action="/admin/users/new"' in r.body, r.status)
+    check('관리 옆 메뉴 5개, 현재 메뉴 표시', all(('href="%s"' % p) in r.body for p in
+          ['/admin/users', '/admin/repos', '/admin/boards', '/admin/settings', '/admin/logs'])
+          and 'href="/admin/users" class="gc-active"' in r.body)
+
+    good = {'userId': 'Made_1', 'nickname': '만든이', 'email': 'made1@example.com',
+            'password': 'made-pass-1', 'passwordConfirm': 'made-pass-1'}
+    for change, expect in [({'userId': 'ab'}, 'ID 는 영문'), ({'userId': 'bad-id'}, 'ID 는 영문'),
+                           ({'userId': 'BOARD_A'}, '이미 쓰이고 있는 ID'), ({'nickname': 'master'}, 'MASTER 는 마스터 관리자 전용'),
+                           ({'nickname': '글쓴이a'}, '닉네임입니다'), ({'nickname': 'a/b'}, '닉네임에는 / 기호'),
+                           ({'email': 'BOARD_A@example.com'}, '이메일입니다'), ({'email': 'no-at-sign'}, '@ 기호가 하나'),
+                           ({'email': 'a"b@x.com'}, '이메일에는 따옴표'), ({'password': 'short', 'passwordConfirm': 'short'}, '비밀번호는 8자 이상'),
+                           ({'passwordConfirm': 'other-pass-1'}, '비밀번호 확인이 일치')]:
+        form = dict(good)
+        form.update(change)
+        r = m.post('/admin/users/new', form)
+        check('사용자 생성 거부: %s' % expect, r.status == 200 and expect in r.body and 'gc-alert-error' in r.body, r.status)
+    check('거부된 사용자는 만들어지지 않음', int(q1("SELECT COUNT(*) FROM GC_USER")) == users)
+    form = dict(good, nickname='<b>닉</b>', email='bad')
+    r = m.post('/admin/users/new', form)
+    check('거부 후 입력 값 이스케이프, 비밀번호는 다시 채우지 않음', 'value="&lt;b&gt;닉&lt;/b&gt;"' in r.body
+          and 'made-pass-1' not in r.body)
+    check('CSRF 없는 사용자 생성은 403', m.post('/admin/users/new', good, csrf=False).status == 403)
+    r = m.post('/admin/users/new', good)
+    made_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'Made_1'")
+    check('사용자 생성 후 사용자 화면으로 이동', r.status == 303 and r.location == '/admin/users/%s' % made_no, r.location)
+    check('생성한 사용자: 일반 사용자, 잠기지 않음, 토큰 없음',
+          q("SELECT NICKNAME, EMAIL, IS_MASTER, IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no)
+          == '만든이\tmade1@example.com\tFALSE\tFALSE\n'
+          and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % made_no) == '0')
+    check('사용자 생성 ADMIN 로그, 비밀번호는 기록 안 됨', log_count('사용자 생성: Made_1 %', 'ADMIN') == 1
+          and log_count('%made-pass-1%') == 0)
+    made = logged_in_client('made_1', 'made-pass-1')
+    check('생성한 사용자로 로그인', made.get('/').status == 200)
+
+    base = '/admin/users/%s' % made_no
+    r = m.get(base)
+    check('사용자 화면: 정보, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제', r.status == 200 and all(x in r.body for x in [
+        'value="만든이"', 'value="made1@example.com"', 'action="%s/profile"' % base, 'action="%s/password"' % base,
+        '발급된 토큰이 없습니다', 'action="%s/lock"' % base, '소유한 저장소가 없습니다', 'action="%s/delete"' % base]), r.status)
+    for p in ['/admin/users/999999', '/admin/users/abc', '/admin/users/0']:
+        check('없는 사용자 404: ' + p, m.get(p).status == 404)
+
+    # --- 정보 수정 ---
+    r = m.post(base + '/profile', {'nickname': '글쓴이A', 'email': 'made1@example.com'})
+    check('정보 수정 거부: 닉네임 중복', r.status == 200 and '이미 다른 사용자가 쓰고 있는 닉네임' in r.body)
+    r = m.post(base + '/profile', {'nickname': '만든이', 'email': ''})
+    check('정보 수정 거부: 일반 사용자는 이메일 필수', r.status == 200 and '이메일은 4자 이상' in r.body)
+    r = m.post(base + '/profile', {'nickname': '바뀐이', 'email': 'made2@example.com'})
+    check('정보 수정', r.status == 303 and q("SELECT NICKNAME, EMAIL FROM GC_USER WHERE USER_NO = %s" % made_no)
+          == '바뀐이\tmade2@example.com\n' and log_count('사용자 정보 수정: Made_1 %', 'ADMIN') == 1, r.status)
+    check('바뀐 닉네임이 본인 상단 바에 반영', 'gc-nickname">바뀐이<' in made.get('/').body)
+    master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
+    r = m.get('/admin/users/%s' % master_no)
+    check('마스터 화면: 닉네임 고정, 잠금/삭제 불가 안내', 'name="nickname"' not in r.body and '마스터 관리자는 잠글 수 없습니다' in r.body
+          and '마스터 관리자는 삭제할 수 없습니다' in r.body and '/lock"' not in r.body and '/delete"' not in r.body)
+    master_email = q1("SELECT EMAIL FROM GC_USER WHERE IS_MASTER = TRUE")
+    r = m.post('/admin/users/%s/profile' % master_no, {'nickname': 'HACK', 'email': ''})
+    check('마스터 정보 수정: 닉네임은 그대로, 이메일은 비울 수 있음', r.status == 303
+          and q("SELECT NICKNAME, EMAIL FROM GC_USER WHERE IS_MASTER = TRUE") == 'MASTER\tNULL\n', r.status)
+    update("UPDATE GC_USER SET EMAIL = %s WHERE IS_MASTER = TRUE"
+           % ('NULL' if master_email == 'NULL' else "'%s'" % master_email))
+
+    # --- 비밀번호 변경 ---
+    other_session = logged_in_client('made_1', 'made-pass-1', '127.0.0.2')
+    r = m.post(base + '/password', {'newPassword': 'short', 'newPasswordConfirm': 'short'})
+    check('비밀번호 변경 거부: 짧음', r.status == 200 and '비밀번호는 8자 이상' in r.body)
+    r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-x'})
+    check('비밀번호 변경 거부: 확인 불일치', r.status == 200 and '확인이 일치하지' in r.body)
+    r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-2'})
+    check('비밀번호 변경 후 그 사용자의 세션 모두 종료', r.status == 303 and made.get('/').status == 303
+          and other_session.get('/').status == 303, r.status)
+    check('관리자 세션은 그대로', m.get('/admin/users').status == 200)
+    check('새 비밀번호로 로그인, 옛 비밀번호 거부', login(Client(), 'made_1', 'made-pass-2').status == 303
+          and login(Client(), 'made_1', 'made-pass-1').status == 200)
+    update("DELETE FROM GC_LOGIN_FAIL")
+    check('비밀번호 변경 ADMIN 로그, 값은 기록 안 됨', log_count('사용자 비밀번호 변경: Made_1', 'ADMIN') == 1
+          and log_count('%made-pass-2%') == 0)
+    made = logged_in_client('made_1', 'made-pass-2')
+
+    # --- 토큰 무효화 ---
+    made.get('/me')
+    made.post('/me/token', {})
+    token = q1("SELECT TOKEN FROM GC_TOKEN WHERE USER_NO = %s" % made_no)
+    r = m.get('/admin/users')
+    check('목록에 토큰 발급 여부', re.search(r'Made_1</a></td>(?:(?!</tr>).)*gc-badge-ok">발급됨<', r.body, re.S) is not None)
+    r = m.get(base)
+    check('사용자 화면: 토큰 값은 보이지 않음', '토큰이 발급되어 있습니다' in r.body and token not in r.body
+          and ('action="%s/token/revoke"' % base) in r.body)
+    r = m.post(base + '/token/revoke', {})
+    check('토큰 무효화', r.status == 303 and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % made_no) == '0'
+          and log_count('토큰 무효화: Made_1', 'ADMIN') == 1, r.status)
+    r = m.get(base)
+    check('무효화 안내 후 토큰 없음 표시', '토큰을 무효화했습니다' in r.body and '발급된 토큰이 없습니다' in r.body)
+    m.post(base + '/token/revoke', {})
+    check('토큰이 없을 때 무효화는 안내만', '발급된 토큰이 없습니다' in m.get(base).body
+          and log_count('토큰 무효화: Made_1', 'ADMIN') == 1)
+    check('무효화된 토큰으로 git 인증 실패', git_http('/git/no_repo.git/info/refs?service=git-upload-pack',
+                                            ('made_1', token)).status == 401)
+    check('사용자 본인은 정보수정에서 다시 발급 가능', '토큰 발급</button>' in made.get('/me').body)
+
+    # --- 잠금 ---
+    r = m.post(base + '/lock', {})
+    check('잠금: 세션 종료, 로그인 불가', r.status == 303 and q1("SELECT IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no)
+          == 'TRUE' and made.get('/').status == 303 and '잠긴 계정입니다' in login(Client(), 'made_1', 'made-pass-2').body)
+    check('잠금 표시와 ADMIN 로그', 'gc-badge-danger">잠김<' in m.get(base).body and log_count('사용자 잠금: Made_1', 'ADMIN') == 1)
+    r = m.post('/admin/users/%s/lock' % master_no, {})
+    check('마스터는 잠글 수 없음', r.status == 303 and q1("SELECT IS_LOCKED FROM GC_USER WHERE IS_MASTER = TRUE") == 'FALSE'
+          and '마스터 관리자는 잠글 수 없습니다' in m.get(r.location.split('#')[0]).body)
+    r = m.post(base + '/unlock', {})
+    check('잠금 해제 후 로그인', r.status == 303 and login(Client(), 'made_1', 'made-pass-2').status == 303
+          and log_count('사용자 잠금 해제: Made_1', 'ADMIN') == 1, r.status)
+
+    # --- 일반 사용자는 관리 기능 불가 ---
+    made = logged_in_client('made_1', 'made-pass-2')
+    for method, p in [('GET', '/admin/users'), ('GET', base), ('POST', '/admin/users/new'), ('POST', base + '/lock'),
+                      ('POST', '/admin/users/%s/password' % master_no), ('POST', base + '/delete')]:
+        r = made.get(p) if method == 'GET' else made.post(p, dict(good))
+        check('일반 사용자의 관리 요청은 403: %s %s' % (method, p), r.status == 403, r.status)
+    check('일반 사용자 요청으로 바뀐 것 없음', q1("SELECT COUNT(*) FROM GC_USER WHERE USER_ID = 'Made_1'") == '1'
+          and q1("SELECT IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no) == 'FALSE')
+    return made_no
+
+
+REPO_SQL = "(SELECT REPO_NO FROM GC_REPO WHERE REPO_ID = 'Adm_Repo')"
+
+
+def stage8_repos(made_no):
+    print('== 단계 8-2. 관리 > 저장소 관리, 사용자 삭제')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    made = logged_in_client('made_1', 'made-pass-2')
+    r = made.post('/repo/new', {'repoId': 'Adm_Repo', 'name': '관리 <대상>', 'description': '설명 <i>'})
+    check('관리 대상 저장소 준비', r.status == 303, r.status)
+    repo_dir = os.path.join(GITCAFE_DIR, 'repos', 'Adm_Repo.git')
+    r = m.get('/admin/repos')
+    check('저장소 목록: 모든 저장소, 이스케이프, 관리 링크', r.status == 200 and '관리 &lt;대상&gt;' in r.body
+          and 'href="/admin/repos/Adm_Repo"' in r.body and '바뀐이' in r.body
+          and 'href="/admin/repos" class="gc-active"' in r.body, r.status)
+    for p in ['/admin/repos/no_such_repo', '/admin/repos/ab', '/admin/repos/a%2Fb']:
+        check('없는 저장소 404: ' + p, m.get(p).status in (400, 404))
+    base = '/admin/repos/Adm_Repo'
+    r = m.get('/admin/repos/adm_repo')
+    check('저장소 관리 화면 (고유ID 대소문자 무시)', r.status == 200 and all(x in r.body for x in [
+        '관리 &lt;대상&gt;', '설명 &lt;i&gt;', 'action="%s/owner"' % base, 'action="%s/users/add"' % base,
+        'action="%s/delete"' % base, 'href="/repo/Adm_Repo"', 'href="/admin/users/%s"' % made_no]), r.status)
+
+    # --- 사용자 권한 ---
+    for form, expect in [({'userId': '', 'permType': 'READ'}, '추가할 사용자의 ID'),
+                         ({'userId': 'nobody_here', 'permType': 'READ'}, '인 사용자가 없습니다'),
+                         ({'userId': 'made_1', 'permType': 'READ'}, '소유자는 이미'),
+                         ({'userId': MASTER_ID, 'permType': 'READ'}, '마스터 관리자는 이미'),
+                         ({'userId': 'board_a', 'permType': 'OWNER'}, '권한 종류를 골라')]:
+        r = m.post(base + '/users/add', form)
+        check('권한 추가 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+    r = m.post(base + '/users/add', {'userId': 'BOARD_A', 'permType': 'READ'})
+    a_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'board_a'")
+    check('권한 추가', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'READ'
+          and log_count('저장소 권한 추가: Adm_Repo / BOARD_A / 읽기 전용', 'ADMIN') == 1, r.status)
+    r = m.post(base + '/users/add', {'userId': 'board_a', 'permType': 'PUSH'})
+    check('이미 있는 사용자 추가 거부', '이미 목록에 있는 사용자' in r.body)
+    r = m.post(base + '/users/update', {'userNo': a_no, 'permType': 'PUSH'})
+    check('권한 변경', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'PUSH')
+    r = m.get(base)
+    check('목록 화면의 권한 사용자 수, 상세 화면 표시', 'board_a' in r.body and 'value="PUSH" selected' in r.body
+          and re.search(r'Adm_Repo</a></td>(?:(?!</tr>).)*gc-col-num">1<', m.get('/admin/repos').body, re.S) is not None)
+    a = logged_in_client('board_a', 'board-a-pass')
+    check('권한 받은 사용자의 저장소 접근', a.get('/repo/Adm_Repo').status == 200)
+    r = m.post(base + '/users/remove', {'userNo': a_no})
+    check('권한 철회', r.status == 303 and q1("SELECT COUNT(*) FROM GC_REPO_PERM WHERE REPO_NO = %s" % REPO_SQL) == '0'
+          and a.get('/repo/Adm_Repo').status == 403, r.status)
+    check('잘못된 권한 변경 요청은 400', m.post(base + '/users/update', {'userNo': 'x', 'permType': 'READ'}).status == 400
+          and m.post(base + '/users/update', {'userNo': a_no, 'permType': 'BAD'}).status == 400)
+
+    # --- 사용자 삭제: 소유 저장소가 있으면 거부 ---
+    made_base = '/admin/users/%s' % made_no
+    r = m.get(made_base)
+    check('소유 저장소 표시와 삭제 불가 안내', 'href="/admin/repos/Adm_Repo"' in r.body
+          and '소유한 저장소가 1개 있어 삭제할 수 없습니다' in r.body and ('action="%s/delete"' % made_base) not in r.body)
+    r = m.post(made_base + '/delete', {})
+    check('소유 저장소가 있는 사용자 삭제 거부', r.status == 303 and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_NO = %s"
+                                                       % made_no) == '1' and '삭제할 수 없습니다' in m.get(r.location.split('#')[0]).body)
+
+    # --- 소유자 변경 ---
+    m.post(base + '/users/add', {'userId': 'board_a', 'permType': 'READ'})
+    for form, expect in [({'ownerId': ''}, '새 소유자의 ID 를 입력해 주세요'), ({'ownerId': 'nobody_here'}, '인 사용자가 없습니다'),
+                         ({'ownerId': 'MADE_1'}, '이미 이 저장소의 소유자')]:
+        r = m.post(base + '/owner', form)
+        check('소유자 변경 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+    r = m.post(base + '/owner', {'ownerId': 'board_a'}, csrf=False)
+    check('CSRF 없는 소유자 변경은 403', r.status == 403)
+    r = m.post(base + '/owner', {'ownerId': 'board_a'})
+    check('소유자 변경: 새 소유자의 권한 행은 지움', r.status == 303
+          and q1("SELECT OWNER_NO FROM GC_REPO WHERE REPO_ID = 'Adm_Repo'") == a_no
+          and q1("SELECT COUNT(*) FROM GC_REPO_PERM WHERE REPO_NO = %s" % REPO_SQL) == '0'
+          and log_count('저장소 소유자 변경: Adm_Repo (바뀐이 → board_a)', 'ADMIN') == 1, r.status)
+    check('새 소유자는 설정 사용, 이전 소유자는 접근 불가', a.get('/repo/Adm_Repo/settings/users').status == 200
+          and made.get('/repo/Adm_Repo').status == 403)
+
+    # --- 사용자 삭제 ---
+    update("INSERT INTO GC_POST (BOARD_NO, TITLE, CONTENT, AUTHOR_NO, CREATED_AT, UPDATED_AT) SELECT BOARD_NO, '남는 글',"
+           " '내용', %s, NOW(), NOW() FROM GC_BOARD WHERE IS_SYSTEM = FALSE ORDER BY BOARD_NO FETCH FIRST 1 ROWS ONLY" % made_no)
+    made.post('/me/token', {})
+    update("INSERT INTO GC_REPO_PERM (REPO_NO, USER_NO, PERM_TYPE, CREATED_AT) SELECT REPO_NO, %s, 'READ', NOW()"
+           " FROM GC_REPO WHERE REPO_ID = 'Adm_Repo'" % made_no)
+    r = m.get(made_base)
+    check('삭제 버튼과 확인 창', ('action="%s/delete"' % made_base) in r.body and 'data-confirm="사용자 Made_1 을(를) 삭제할까요?' in r.body)
+    r = m.post(made_base + '/delete', {})
+    check('사용자 삭제: 토큰과 권한은 함께 삭제, 세션 종료', r.status == 303 and r.location == '/admin/users'
+          and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_NO = %s" % made_no) == '0'
+          and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % made_no) == '0'
+          and q1("SELECT COUNT(*) FROM GC_REPO_PERM WHERE USER_NO = %s" % made_no) == '0'
+          and made.get('/').status == 303, r.status)
+    check('삭제한 사용자의 글은 남고 (삭제된 사용자) 표시', q1("SELECT AUTHOR_NO FROM GC_POST WHERE TITLE = '남는 글'") == 'NULL'
+          and '(삭제된 사용자)' in a.get('/board/%s' % q1("SELECT BOARD_NO FROM GC_POST WHERE TITLE = '남는 글'")).body)
+    check('사용자 삭제 ADMIN 로그', log_count('사용자 삭제: Made_1 %', 'ADMIN') == 1)
+    check('삭제한 사용자 화면은 404', m.get(made_base).status == 404 and m.post(made_base + '/delete', {}).status == 404)
+    r = m.post('/admin/users/%s/delete' % q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE"), {})
+    check('마스터는 삭제할 수 없음', r.status == 303 and q1("SELECT COUNT(*) FROM GC_USER WHERE IS_MASTER = TRUE") == '1')
+    update("DELETE FROM GC_POST")
+
+    # --- 저장소 삭제 ---
+    check('삭제 전 디렉토리 있음', os.path.isdir(repo_dir))
+    r = m.post(base + '/delete', {}, csrf=False)
+    check('CSRF 없는 저장소 삭제는 403', r.status == 403 and os.path.isdir(repo_dir))
+    r = m.post(base + '/delete', {})
+    check('저장소 삭제: DB, 디렉토리 정리 후 목록으로', r.status == 303 and r.location == '/admin/repos'
+          and q1("SELECT COUNT(*) FROM GC_REPO WHERE REPO_ID = 'Adm_Repo'") == '0' and not os.path.exists(repo_dir)
+          and log_count('저장소 삭제: Adm_Repo (소유자: 글쓴이A)', 'ADMIN') == 1, r.status)
+    check('삭제한 저장소는 404', m.get(base).status == 404 and a.get('/repo/Adm_Repo').status == 404)
+    check('일반 사용자의 저장소 관리 요청은 403', a.get('/admin/repos').status == 403
+          and a.post('/admin/repos/Adm_Repo/delete', {}).status == 403)
+
+
+# =============================================================================================
 def final_checks():
     print('== 마무리 검사')
     check('ERROR 로그 없음', log_count('%', 'ERROR') == 0, q("SELECT MESSAGE FROM GC_LOG WHERE LOG_TYPE='ERROR'"))
@@ -1090,6 +1482,9 @@ try:
     stage4()
     stage5()
     stage6()
+    stage7()
+    made_no = stage8_users()
+    stage8_repos(made_no)
     final_checks()
 except Exception as e:
     import traceback

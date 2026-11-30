@@ -365,6 +365,46 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * GIT 로그에는 사용자 ID, 접속 IP, 저장소, 서비스, 요청 완료 또는 권한 거부를 기록한다. push 의 참조 반영 개수도 기록하며
   일부 또는 전부가 거부되면 WARN 으로 남긴다. 인증 헤더나 토큰은 기록하지 않는다.
 
+## 2.11 단계 7 을 구현하면서 정한 사항
+코드에 이미 반영되어 있다.
+
+* 주소: `/board/{번호}`(목록, `?page=`), `/board/{번호}/new`(글쓰기), `/board/{번호}/{글번호}`(읽기),
+  `/board/{번호}/{글번호}/edit`(수정), POST `/board/{번호}/{글번호}/delete`(삭제, 확인 창). (`BoardHandler`)
+  다른 게시판 주소로 글을 열거나 번호 형식이 틀리면 404 이다.
+* 목록은 **작성 일시가 늦은 글부터 한 쪽에 20개**이다. 번호 칸은 글 일련번호가 아니라 "전체 개수 - 앞선 글 수" 로 매긴 표시 번호이다.
+  범위를 벗어난 쪽 번호는 가장 가까운 쪽으로 바로잡는다. 목록 조회는 본문(CLOB)을 읽지 않는다.
+* 입력 규칙: 제목 1~255자(앞뒤 공백 제거, 제어 문자 불가), 본문은 공백만이 아닌 1~20,000자(줄바꿈을 LF 로 통일, 줄바꿈과 탭 외 제어 문자 불가).
+* 권한
+  * 쓰기: 관리자만 등록 허용 게시판이면 마스터만, 아니면 모든 사용자
+  * 수정: 마스터, 또는 작성자 본인. **단 관리자만 등록 허용 게시판에서는 마스터만** 고칠 수 있다. (일반 게시판이 나중에 관리자 전용으로 바뀐 경우 대비)
+  * 삭제: 마스터, 또는 작성자 본인 (게시판 설정과 상관없음)
+* 게시글 등록, 수정, 삭제는 ADMIN 로그로 남긴다. 다른 사람의 글을 고치거나 지우면 로그에 원래 작성자를 덧붙인다.
+* 로그인 직후 화면의 공지 제목은 그 글로 가는 링크이다.
+
+## 2.12 단계 8 을 구현하면서 정한 사항
+코드에 이미 반영되어 있다.
+
+### 공통
+* 관리 화면은 왼쪽에 관리 메뉴 5개를 두는 틀(`admin.html`, `AdminPages`)을 쓴다. `/admin` 은 `/admin/users` 로 보낸다.
+* 모든 관리 핸들러는 `AdminFilter` 와 별도로 `Web.requireMaster` 로 한 번 더 확인한다.
+* 삭제, 잠금, 토큰 무효화, 소유자 변경, 권한 철회는 확인 창(`data-confirm`)을 거친다.
+
+### 사용자 관리 (`AdminUserHandler`)
+* 목록: ID, 닉네임, 이메일, 상태(마스터/잠김/정상), 토큰 발급 여부, 소유 저장소 수, 생성 일시. 마스터가 맨 앞이고 나머지는 ID 순서이다.
+* 생성: ID, 닉네임, 이메일(일반 사용자는 필수), 비밀번호와 확인. 규칙은 2.4 절, 2.8 절과 같다.
+* 사용자 화면(`/admin/users/{일련번호}`): 닉네임/이메일 저장, 비밀번호 변경(현재 비밀번호 확인 없음), 토큰 무효화, 잠금/해제, 소유 저장소 목록, 삭제
+  * **사용자 ID 는 바꿀 수 없다.** 마스터의 닉네임(MASTER)도 바꿀 수 없다.
+  * **관리자 화면에는 토큰 값을 보여주지 않는다.** (발급 여부와 발급 일시만) 토큰 값은 본인만 정보수정에서 본다.
+  * 비밀번호를 바꾸거나 잠그거나 지우면 그 사용자의 웹 세션을 모두 끊는다. 마스터가 자기 비밀번호를 바꾸면 지금 세션은 남긴다.
+  * 소유한 저장소가 있으면 삭제 버튼 대신 안내를 보여주고, 요청이 와도 거부한다.
+
+### 저장소 관리 (`AdminRepoHandler`)
+* 목록: 고유ID, 이름, 소유자, 권한 받은 사용자 수(소유자, 마스터 제외), 생성 일시
+* 저장소 화면(`/admin/repos/{고유ID}`): 정보, 소유자 변경(새 소유자 ID 입력), 사용자 권한 추가/변경/철회, 삭제
+  * 권한 규칙은 저장소 설정 화면과 같다. 두 화면이 `RepoPermissions`(규칙)와 `RepoPermissionView`(목록 HTML)를 함께 쓴다.
+  * **소유자 변경**: 새 소유자가 따로 받아 둔 권한 행은 지운다. **이전 소유자에게는 권한이 남지 않는다.** (필요하면 다시 추가)
+  * 삭제는 `RepoService.delete` 를 써서 Git 전송 중인 저장소는 "사용 중" 안내와 함께 거부한다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
@@ -388,15 +428,17 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 |---|---|---|
 | `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` (설정, DB, 로그, 세션, 로그인 등 공유 객체) | 구현됨 |
 | `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
-| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `RepoPermDao`, `TokenDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`, `RepoPermission`), `PermType` | 단계별 추가 |
-| `.repo` | `RepoRole`(역할), `RepoAccess`(권한 판정), `RepoService`(저장소 생성/삭제: DB + 디렉토리), `RepoException` | 구현됨 |
+| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `RepoPermDao`, `TokenDao`, `LogDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`, `RepoPermission`, `LogEntry`), `PermType`, `LogSearch`(로그 검색 조건) | 구현됨 |
+| `.repo` | `RepoRole`(역할), `RepoAccess`(권한 판정), `RepoService`(저장소 생성/삭제: DB + 디렉토리), `RepoPermissions`(권한 부여, 소유자 변경 규칙), `RepoException` | 구현됨 |
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
 | `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
 | `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
-| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), 화면 필터(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
+| `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), `Paging`(쪽 나누기), 화면 필터(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
 | `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
 | `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
-| `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPages`(공통) | 구현됨 |
+| `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPermissionView`(권한 목록 HTML), `RepoPages`(공통) | 구현됨 |
+| `.web.board` | `BoardHandler`(게시판 목록, 게시글 읽기/쓰기/수정/삭제) | 구현됨 |
+| `.web.admin` | `AdminPages`(관리 화면 틀, 공통), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리) | 단계 8 진행 중 |
 | `.web.git` | `GitAuthFilter`(Basic 인증), `GitHttpHandler`(권한, 참조 광고, upload-pack, receive-pack) | 구현됨 |
 | `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
 | `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시), `Sizes`(크기 표시) | 구현됨 |
@@ -451,9 +493,11 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `/repo/{고유ID}/settings` (→ users), `/settings/users` (POST `/users/add`, `/users/update`, `/users/remove`), `/settings/delete` (GET 확인, POST 삭제) | 저장소 설정 |
 | `/me` (POST `/me/profile`, `/me/password`, `/me/token`) | 정보수정 |
 | `/logout` (POST 만) | 로그아웃 |
-| `/board/{게시판번호}`, `/board/{게시판번호}/{글번호}` | 게시판 목록, 글 보기/쓰기/수정 |
+| `/board/{게시판번호}` (`?page=`), `/board/{게시판번호}/new`, `/board/{게시판번호}/{글번호}`, `/{글번호}/edit`, POST `/{글번호}/delete` | 게시판 목록, 글쓰기, 글 보기, 수정, 삭제 |
 | `/me` | 정보수정 |
-| `/admin/users`, `/admin/repos`, `/admin/boards`, `/admin/settings`, `/admin/logs` | 관리 |
+| `/admin` (→ users), `/admin/users` (POST `/new`), `/admin/users/{일련번호}` (POST `/profile`, `/password`, `/token/revoke`, `/lock`, `/unlock`, `/delete`) | 관리 > 사용자 관리 |
+| `/admin/repos`, `/admin/repos/{고유ID}` (POST `/owner`, `/users/add`, `/users/update`, `/users/remove`, `/delete`) | 관리 > 저장소 관리 |
+| `/admin/boards`, `/admin/settings`, `/admin/logs` | 관리 > 게시판 관리, 기본 설정, 로그 조회 |
 | `/git/{고유ID}.git/...` | Git Smart HTTP |
 | `/static/...` | CSS/JS |
 
@@ -530,14 +574,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] credential.helper 안내 명령을 bash, PowerShell 5.1·7.6, cmd 에서 실제 clone / push 로 확인
 
 ## 단계 7. 커뮤니티 (게시판)
-- [ ] 게시판 목록 (페이징)
-- [ ] 게시글 읽기 / 쓰기 / 수정 / 삭제 (권한 확인)
-- [ ] 관리자만 등록 허용 설정 반영
-- [ ] Markdown 렌더링 (HTML 원문 차단)
+- [x] 게시판 목록 (페이징)
+- [x] 게시글 읽기 / 쓰기 / 수정 / 삭제 (권한 확인)
+- [x] 관리자만 등록 허용 설정 반영
+- [x] Markdown 렌더링 (HTML 원문 차단)
 
 ## 단계 8. 관리
-- [ ] 사용자 관리: 목록, 생성, 수정(비밀번호 포함), 토큰 무효화, 잠금/해제, 삭제(소유 저장소 확인)
-- [ ] 저장소 관리: 전체 목록, 삭제, 소유자 변경, 사용자 추가(권한 허용)
+- [x] 사용자 관리: 목록, 생성, 수정(비밀번호 포함), 토큰 무효화, 잠금/해제, 삭제(소유 저장소 확인)
+- [x] 저장소 관리: 전체 목록, 삭제, 소유자 변경, 사용자 추가(권한 허용)
 - [ ] 게시판 관리: 목록, 신설, 삭제(시스템 게시판 제외), 설정 변경
 - [ ] 기본 설정: 로그인 차단 기준, 세션 만료, 로그 보관 기간, 포트/바인딩 주소(재시작 안내)
 - [ ] 로그 조회: 유형/기간/키워드 필터, 페이징, 상세 보기
@@ -559,14 +603,18 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 6 완료)
-* **단계 6 (Git Smart HTTP) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 7 완료, 단계 8 진행 중)
+* **단계 7 (커뮤니티 게시판) 까지 끝났고, 단계 8 은 사용자 관리와 저장소 관리까지 끝났다.**
+  * **커밋 규칙 (사용자 지정, 2026-11-30)**: 작업 단위(체크리스트 항목 또는 그 묶음)가 끝날 때마다 "5. 진행 상황" 에 완료 표시를 하고 바로 커밋한다.
+    커밋 메시지는 "단계 N: 작업 내용" 형식이고, 단계의 마지막 작업이면 "단계 N 완료: ..." 로 쓴다.
+  * 게시판(`/board/...`)에서 글 목록(쪽 나누기), 읽기, 쓰기, 수정, 삭제를 할 수 있다. 정해진 사항은 2.11 절에 있다.
+  * 관리 > 사용자 관리, 저장소 관리가 동작한다. 정해진 사항은 2.12 절에 있다.
+  * **"준비 중" 화면**: 관리 > 게시판 관리, 기본 설정, 로그 조회는 아직 `ComingSoonHandler` 이다. (단계 8 나머지)
   * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
   * 로그인하면 상단 바(메뉴 5개, 닉네임, 로그아웃)와 공지사항(시스템 게시판의 최근 글, 없으면 빈 공간)이 나온다.
   * 정보수정(`/me`)에서 닉네임, 이메일, 비밀번호를 바꾸고 git 토큰을 발급/재발급하며, 셸별 git 설정 명령을 복사할 수 있다.
   * 저장소를 만들고(`/repo/new`), 저장소 페이지에서 파일과 폴더, README 를 보고, 설정에서 사용자 권한을 주거나 저장소를 지울 수 있다.
   * 저장소 페이지에 표시되는 `/git/{고유ID}.git` 주소로 clone, fetch, pull, push 할 수 있다. 정보수정에서 발급받은 토큰과 저장소 권한을 쓴다.
-  * **"준비 중" 화면**: 게시판(`/board/{번호}`)과 관리 5개 화면은 아직 `ComingSoonHandler` 이다. (단계 7, 8)
   * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 2.9 절(단계 5), 2.10 절(단계 6), 패키지 구성은 4.1 절, 주소는 4.3 절에 있다.
   * PowerShell 용 Git 설정 명령은 셸의 인자 전달 방식에 맞춰 빈 helper 를 등록한다. (1.5 절)
     닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없다. (2.8 절)
@@ -584,6 +632,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
+
+### 단계 7, 단계 8(사용자/저장소 관리) 검증 결과
+* 웹 화면 검사에 `stage7()`, `stage8_users()`, `stage8_repos()` 를 추가했다. Java 25 에서 단위 63개, 웹 421개 항목이 모두 통과했다.
+  * 게시판: 권한(관리자 전용 게시판, 남의 글, 마스터), 입력 거부 7가지, 이스케이프(제목, 본문의 `</textarea>`), Markdown 의 HTML 원문과 `javascript:` 무력화,
+    LF 저장, 수정 화면의 첫 줄 보존, 쪽 나누기(24개, 범위 밖 쪽), 공지사항 연동, CSRF, 404, ADMIN 로그
+  * 사용자 관리: 생성 거부 11가지, 정보 수정, 마스터 보호, 비밀번호 변경 후 세션 종료, 토큰 무효화 후 git 401, 잠금/해제, 일반 사용자 403,
+    소유 저장소가 있으면 삭제 거부, 삭제 시 토큰/권한 삭제와 글의 "(삭제된 사용자)" 표시
+  * 저장소 관리: 목록, 권한 추가 거부 5가지와 추가/변경/철회, 소유자 변경(권한 행 정리, 이전 소유자 접근 불가), 삭제(디렉토리 정리), CSRF, 403
 
 ### 단계 6 검증 결과
 * Git for Windows 2.47.1 로 실제 clone, fetch, pull, push 를 실행했다. Git Bash, Windows PowerShell 5.1, cmd,
@@ -711,11 +767,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 7 (커뮤니티 게시판)
-   * `WebApplication.registerRoutes` 의 `/board/{boardNo}` 임시 핸들러를 게시판 화면으로 연결한다.
-   * `BoardDao`, `PostDao` 와 기존 세션, CSRF, Markdown 처리를 활용한다. 상세 기준은 2.4 절과 단계 7 체크리스트에 있다.
-2. 단계 8 (관리 화면)
-   * 저장소를 삭제하는 관리 기능에서도 `RepoService.delete` 를 호출해 Git 전송 중 파일이 옮겨지지 않도록 한다.
+1. 단계 8 나머지: 게시판 관리(`/admin/boards`), 기본 설정(`/admin/settings`), 로그 조회(`/admin/logs`)
+   * `WebApplication.registerAdminRoutes` 의 `ComingSoonHandler` 3개를 실제 핸들러로 바꾸고, 다 바꾸면 `ComingSoonHandler` 를 지운다.
+   * 로그 조회용 `LogDao`, `LogSearch`, `LogEntry` 와 `SettingKey` 의 화면 이름(`getLabel`, `getUnit`)은 미리 만들어 두었다.
+2. 단계 9 (마무리 / 검증)
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

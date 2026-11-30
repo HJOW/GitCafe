@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * GC_REPO_PERM 테이블(저장소 접근 권한)을 읽고 쓰는 메소드 모음.
@@ -67,6 +69,28 @@ public final class RepoPermDao {
             }
         }
         return list;
+    }
+
+    /**
+     * 저장소별로 권한을 받은 사용자 수를 센다. {@link #listForRepo(Connection, long)} 와 같이 소유자와 마스터 관리자는 빼고 센다.
+     * (관리 &gt; 저장소 관리 화면)
+     *
+     * @param conn DB 연결
+     * @return 저장소 일련번호 → 권한을 받은 사용자 수. 아무도 없는 저장소는 들어 있지 않다.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static Map<Long, Integer> countByRepo(Connection conn) throws SQLException {
+        Map<Long, Integer> counts = new HashMap<Long, Integer>();
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT p.REPO_NO, COUNT(*) FROM GC_REPO_PERM p JOIN GC_USER u ON u.USER_NO = p.USER_NO"
+                        + " JOIN GC_REPO r ON r.REPO_NO = p.REPO_NO"
+                        + " WHERE p.USER_NO <> r.OWNER_NO AND u.IS_MASTER = FALSE GROUP BY p.REPO_NO");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                counts.put(Long.valueOf(rs.getLong(1)), Integer.valueOf(rs.getInt(2)));
+            }
+        }
+        return counts;
     }
 
     /**

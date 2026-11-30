@@ -61,9 +61,10 @@ public final class HomeHandler implements HttpHandler {
         } else {
             content = Template.load(HOME_TEMPLATE).render(Values.of(
                     "boardNo", String.valueOf(notice.getBoardNo()),
+                    "postNo", String.valueOf(notice.getPostNo()),
                     "title", notice.getTitle(),
                     "body", Markdown.renderPost(notice.getContent()),
-                    "author", notice.getAuthorNickname() == null ? "(삭제된 사용자)" : notice.getAuthorNickname(),
+                    "author", notice.getAuthorDisplayName(),
                     "date", Dates.format(notice.getCreatedAt())));
         }
         response.sendHtml(layout.page(request, "홈", content));

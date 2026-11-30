@@ -56,6 +56,21 @@ public final class Validators {
     /** 저장소 설명 최대 길이. (GC_REPO.DESCRIPTION 컬럼 길이) */
     public static final int REPO_DESCRIPTION_MAX = 3999;
 
+    /** 게시글 제목 최대 길이. (GC_POST.TITLE 컬럼 길이) */
+    public static final int POST_TITLE_MAX = 255;
+
+    /** 게시글 본문 최대 길이. 한 화면에서 읽기 좋은 정도로 제한한다. */
+    public static final int POST_CONTENT_MAX = 20000;
+
+    /** 게시판 이름 최대 길이. (GC_BOARD.NAME 컬럼 길이) */
+    public static final int BOARD_NAME_MAX = 100;
+
+    /** 게시판 표시 순서의 최솟값. */
+    public static final int BOARD_SORT_MIN = 0;
+
+    /** 게시판 표시 순서의 최댓값. */
+    public static final int BOARD_SORT_MAX = 9999;
+
     /**
      * 인스턴스를 만들지 않는 유틸리티 클래스이다.
      */
@@ -220,6 +235,89 @@ public final class Validators {
             return "설명에 쓸 수 없는 문자가 있습니다.";
         }
         return null;
+    }
+
+    /**
+     * 게시글 제목 형식을 검사한다. (1~255자, 제어 문자 불가)
+     *
+     * @param title 검사할 값 (앞뒤 공백을 지운 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkPostTitle(String title) {
+        if (title == null || title.isEmpty() || title.length() > POST_TITLE_MAX) {
+            return "제목은 1자 이상 " + POST_TITLE_MAX + "자 이하로 입력해 주세요.";
+        }
+        if (hasControlChar(title, false)) {
+            return "제목에는 제어 문자를 쓸 수 없습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 게시글 본문 형식을 검사한다. (공백만으로 이루어지지 않은 1~20000자, 줄바꿈과 탭 외의 제어 문자 불가)
+     *
+     * @param content 검사할 값 ({@link #normalizeNewlines(String)} 로 줄바꿈을 정리한 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkPostContent(String content) {
+        if (content == null || content.trim().isEmpty()) {
+            return "본문을 입력해 주세요.";
+        }
+        if (content.length() > POST_CONTENT_MAX) {
+            return "본문은 " + POST_CONTENT_MAX + "자 이하로 입력해 주세요. (현재 " + content.length() + "자)";
+        }
+        if (hasControlChar(content, true)) {
+            return "본문에 쓸 수 없는 문자가 있습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 게시판 이름 형식을 검사한다. (1~100자, 제어 문자 불가, 중복 허용)
+     *
+     * @param name 검사할 값 (앞뒤 공백을 지운 값)
+     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     */
+    public static String checkBoardName(String name) {
+        if (name == null || name.isEmpty() || name.length() > BOARD_NAME_MAX) {
+            return "게시판 이름은 1자 이상 " + BOARD_NAME_MAX + "자 이하로 입력해 주세요.";
+        }
+        if (hasControlChar(name, false)) {
+            return "게시판 이름에는 제어 문자를 쓸 수 없습니다.";
+        }
+        return null;
+    }
+
+    /**
+     * 게시판 표시 순서를 읽고 범위(0~9999)를 검사한다.
+     *
+     * @param text 입력 값
+     * @return 표시 순서. 숫자가 아니거나 범위를 벗어나면 null.
+     */
+    public static Integer parseBoardSortOrder(String text) {
+        Integer value = parseInt(text);
+        if (value == null || value.intValue() < BOARD_SORT_MIN || value.intValue() > BOARD_SORT_MAX) {
+            return null;
+        }
+        return value;
+    }
+
+    /**
+     * 10진수 정수 입력 값을 읽는다. 앞뒤 공백은 무시한다.
+     *
+     * @param text 입력 값. null 일 수 있다.
+     * @return 정수. 비어 있거나, 숫자가 아니거나, int 범위를 벗어나면 null.
+     */
+    public static Integer parseInt(String text) {
+        String value = trim(text);
+        if (value.isEmpty() || value.length() > 11 || !value.matches("[+-]?[0-9]+")) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(Integer.parseInt(value));
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**
