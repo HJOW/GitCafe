@@ -8,6 +8,7 @@ import java.util.logging.Logger;
 import org.duckdns.hjow.gitcafe.config.GitCafeHome;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
 import org.duckdns.hjow.gitcafe.db.Database;
+import org.duckdns.hjow.gitcafe.git.GitEnvironment;
 import org.duckdns.hjow.gitcafe.http.HttpServer;
 import org.duckdns.hjow.gitcafe.log.LogSetup;
 import org.duckdns.hjow.gitcafe.web.WebApplication;
@@ -21,8 +22,9 @@ import org.duckdns.hjow.gitcafe.web.WebApplication;
  * <ol>
  *   <li>데이터 디렉토리(~/.gitcafe)와 하위 디렉토리를 준비한다.</li>
  *   <li>로그 출력을 설정한다. (콘솔, ~/.gitcafe/logs)</li>
+ *   <li>JGit 이 ~/.gitcafe 밖의 설정 파일과 시스템 git 을 쓰지 않게 한다. ({@link GitEnvironment})</li>
  *   <li>서버 기동 설정(~/.gitcafe/gitcafe.properties)을 읽는다. 없으면 기본값으로 만든다.</li>
- *   <li>H2 데이터베이스(~/.gitcafe/db)를 연다.</li>
+ *   <li>H2 데이터베이스(~/.gitcafe/db)를 연다. 지우다 남은 저장소 파일(~/.gitcafe/trash)을 정리한다.</li>
  *   <li>웹 화면을 조립하고 HTTP 서버를 시작한다.</li>
  * </ol>
  *
@@ -62,6 +64,7 @@ public final class GitCafe {
             home.ensureDirectories();
             LogSetup.init(home);
             LOG.info(NAME + " " + getVersion() + " 시작 중. 데이터 경로: " + home.getRoot());
+            GitEnvironment.install(home);
 
             ServerConfig config = ServerConfig.load(home);
             database = new Database(home);
@@ -75,6 +78,7 @@ public final class GitCafe {
                 throw e;
             }
             context = new GitCafeContext(home, config, database, getVersion());
+            context.getRepoStorage().purgeTrash();
 
             WebApplication application = new WebApplication(context);
             server = new HttpServer(config.getBindAddress(), config.getPort(), application.getHandler());

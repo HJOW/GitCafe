@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,6 +27,69 @@ public final class RepoDao {
      * 인스턴스를 만들지 않는 유틸리티 클래스이다.
      */
     private RepoDao() {
+    }
+
+    /**
+     * 고유ID 로 저장소를 찾는다. (대소문자 구분 없음)
+     *
+     * @param conn   DB 연결
+     * @param repoId 고유ID
+     * @return 저장소. 없으면 null.
+     * @throws SQLException 조회에 실패한 경우
+     */
+    public static RepoInfo findByRepoId(Connection conn, String repoId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(SELECT + " WHERE r.REPO_ID = ?")) {
+            ps.setString(1, repoId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? read(rs) : null;
+            }
+        }
+    }
+
+    /**
+     * 저장소를 등록한다. 입력 값의 형식 검증은 호출한 쪽에서 미리 해야 한다.
+     *
+     * @param conn        DB 연결
+     * @param repoId      고유ID
+     * @param name        이름
+     * @param description 설명 (빈 문자열 가능)
+     * @param ownerNo     소유자 사용자 일련번호
+     * @return 새 저장소의 일련번호
+     * @throws SQLException 등록에 실패한 경우 (고유ID 중복 포함. {@link Database#isUniqueViolation(SQLException)} 로 구분)
+     */
+    public static long insert(Connection conn, String repoId, String name, String description, long ownerNo)
+            throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO GC_REPO (REPO_ID, NAME, DESCRIPTION, OWNER_NO, CREATED_AT) VALUES (?, ?, ?, ?, ?)",
+                new String[] {"REPO_NO"})) {
+            ps.setString(1, repoId);
+            ps.setString(2, name);
+            ps.setString(3, description == null ? "" : description);
+            ps.setLong(4, ownerNo);
+            ps.setTimestamp(5, new Timestamp(System.currentTimeMillis()));
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("새 저장소의 일련번호를 얻지 못했습니다.");
+                }
+                return keys.getLong(1);
+            }
+        }
+    }
+
+    /**
+     * 저장소를 지운다. 권한 행(GC_REPO_PERM)은 외래 키 설정에 따라 함께 지워진다.
+     *
+     * @param conn   DB 연결
+     * @param repoNo 저장소 일련번호
+     * @return 지운 행이 있으면 true
+     * @throws SQLException 삭제에 실패한 경우
+     */
+    public static boolean delete(Connection conn, long repoNo) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM GC_REPO WHERE REPO_NO = ?")) {
+            ps.setLong(1, repoNo);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     /**

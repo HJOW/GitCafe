@@ -11,7 +11,7 @@ WebProbe 가 띄운 실제 웹 화면에 브라우저처럼 요청을 보내 초
 직접 실행하기보다 run-web-tests.sh 로 실행한다.
 사용법: python web_test.py <포트> <GitCafe 데이터 디렉토리(.gitcafe)>
 """
-import html, http.client, os, re, shutil, subprocess, sys, urllib.parse
+import base64, html, http.client, os, re, shutil, subprocess, sys, urllib.parse
 
 PORT = int(sys.argv[1])
 GITCAFE_DIR = sys.argv[2]
@@ -564,6 +564,297 @@ def stage4():
 
 
 # =============================================================================================
+PNG_1X1 = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==')
+README_MD = ('# 프로젝트 제목\n\n본문 <script>alert(1)</script>\n\n'
+             '[안내](docs/guide.md#sec) [밖으로](../outside.md) [외부](https://example.com/) [앵커](#top)'
+             ' [한글](src/한글%20파일.txt) [폴더](./docs/)\n\n![로고](img/logo.png)\n')
+
+
+def run_git(args, cwd=None):
+    """테스트 쪽에서 시스템 git 을 실행한다. 사용자/시스템 git 설정의 영향을 받지 않게 한다. (서버는 시스템 git 을 쓰지 않는다)"""
+    os.makedirs(SHELL_DIR, exist_ok=True)
+    empty = os.path.join(SHELL_DIR, 'empty.gitconfig')
+    open(empty, 'a').close()
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=empty, GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
+    r = subprocess.run([shutil.which('git'), '-c', 'core.autocrlf=false', '-c', 'user.name=Tester',
+                        '-c', 'user.email=tester@example.com'] + args, cwd=cwd, env=env, capture_output=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError('git %s 실패: %s' % (args, r.stderr.decode('utf-8', 'replace')))
+    return r.stdout.decode('utf-8', 'replace')
+
+
+def push_content(repo_dir):
+    """작업 디렉토리에 여러 종류의 파일을 만들어 커밋하고 bare 저장소 디렉토리로 직접 push 한 뒤 pack 파일로 묶는다."""
+    work = os.path.join(SHELL_DIR, 'work')
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    files = {
+        'README.md': README_MD.encode('utf-8'),
+        'docs/guide.md': '# 안내\n'.encode('utf-8'),
+        'src/한글 파일.txt': '안녕하세요\n둘째 줄 <b>태그</b>\n'.encode('utf-8'),
+        'sub/deep/x.txt': b'deep\n',
+        'bin.dat': bytes([0, 1, 2, 3, 255, 0]) * 100,
+        'big.txt': b'a' * (1024 * 1024 + 10),
+        'img/logo.png': PNG_1X1,
+        'img/x.svg': b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        'empty.txt': b'',
+        'crlf.txt': b'line1\r\nline2\r\n',
+        'euckr.txt': '한글 EUC-KR'.encode('cp949'),
+        'a#b%c d.txt': b'special\n',
+    }
+    for path, data in files.items():
+        full = os.path.join(work, *path.split('/'))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, 'wb') as f:
+            f.write(data)
+    run_git(['init', '-q', '-b', 'main'], cwd=work)
+    run_git(['add', '-A'], cwd=work)
+    run_git(['commit', '-q', '-m', '첫 커밋 <b>메시지</b>'], cwd=work)
+    run_git(['push', '-q', repo_dir, 'main'], cwd=work)
+    run_git(['--git-dir=' + repo_dir, 'repack', '-a', '-d', '-q'])
+
+
+def enc(path):
+    return urllib.parse.quote(path, safe='/')
+
+
+def stage5():
+    print('== 단계 5. 저장소 (웹)')
+    u2 = logged_in_client('user_two', 'new-pass-1234')
+    u3 = logged_in_client('user_three', 'user-three-pass')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    repos_dir = os.path.join(GITCAFE_DIR, 'repos')
+
+    # --- 저장소 생성 ---
+    r = u2.get('/repo/new')
+    check('저장소 생성 화면', r.status == 200 and all(('name="%s"' % n) in r.body for n in ['repoId', 'name', 'description']), r.status)
+    bad = [
+        ({'repoId': 'abc', 'name': '이름', 'description': ''}, '고유ID 는 영문'),
+        ({'repoId': 'a-bcd', 'name': '이름', 'description': ''}, '고유ID 는 영문'),
+        ({'repoId': '한글저장소', 'name': '이름', 'description': ''}, '고유ID 는 영문'),
+        ({'repoId': 'x' * 41, 'name': '이름', 'description': ''}, '고유ID 는 영문'),
+        ({'repoId': 'Proj_1', 'name': '가', 'description': ''}, '이름은 2자 이상'),
+        ({'repoId': 'Proj_1', 'name': 'a&b', 'description': ''}, '&amp; ! @ % 기호'),
+        ({'repoId': 'Proj_1', 'name': 'a!b', 'description': ''}, '&amp; ! @ % 기호'),
+        ({'repoId': 'Proj_1', 'name': 'a@b', 'description': ''}, '&amp; ! @ % 기호'),
+        ({'repoId': 'Proj_1', 'name': '50%', 'description': ''}, '&amp; ! @ % 기호'),
+        ({'repoId': 'Proj_1', 'name': 'n' * 256, 'description': ''}, '255자 이하'),
+        ({'repoId': 'Proj_1', 'name': '이름', 'description': 'd' * 4000}, '3999자 이하'),
+    ]
+    for form, expect in bad:
+        r = u2.post('/repo/new', form)
+        check('저장소 생성 거부: %s / %s' % (form['repoId'][:12], form['name'][:12]), r.status == 200 and expect in r.body, expect)
+    r = u2.post('/repo/new', {'repoId': 'abc', 'name': '<b>이름</b>', 'description': '<i>설명</i>'})
+    check('거부된 입력 값은 이스케이프해서 다시 채움', 'value="&lt;b&gt;이름&lt;/b&gt;"' in r.body and '&lt;i&gt;설명&lt;/i&gt;</textarea>' in r.body, '')
+    check('거부되면 아무것도 만들지 않음', q1("SELECT COUNT(*) FROM GC_REPO") == '0' and os.listdir(repos_dir) == [], os.listdir(repos_dir))
+    r = u2.post('/repo/new', {'repoId': 'Proj_1', 'name': 'x', 'description': ''}, csrf=False)
+    check('CSRF 없는 저장소 생성은 403', r.status == 403, r.status)
+
+    r = u2.post('/repo/new', {'repoId': ' Proj_1 ', 'name': ' <b>첫</b> 저장소 ', 'description': '설명 첫 줄\r\n<i>둘째</i> 줄'})
+    check('저장소 생성 -> 저장소 페이지', r.status == 303 and r.location == '/repo/Proj_1', (r.status, r.location))
+    bare = os.path.join(repos_dir, 'Proj_1.git')
+    head = open(os.path.join(bare, 'HEAD')).read().strip() if os.path.isfile(os.path.join(bare, 'HEAD')) else ''
+    check('bare 저장소 디렉토리 (기본 브랜치 main)', os.path.isdir(os.path.join(bare, 'objects')) and head == 'ref: refs/heads/main', head)
+    check('DB 등록 (앞뒤 공백 정리, 줄바꿈 LF)', q("SELECT REPO_ID, NAME, DESCRIPTION FROM GC_REPO")
+          == 'Proj_1\t<b>첫</b> 저장소\t설명 첫 줄\n<i>둘째</i> 줄\n', q("SELECT REPO_ID, NAME, DESCRIPTION FROM GC_REPO"))
+    check('ADMIN 로그: 저장소 생성', log_count('저장소 생성: Proj_1', 'ADMIN') == 1, '')
+    check('생성 안내', '저장소를 만들었습니다' in u2.get('/repo/Proj_1').body, '')
+    r = u2.post('/repo/new', {'repoId': 'PROJ_1', 'name': '중복', 'description': ''})
+    check('대소문자만 다른 고유ID 거부', '이미 사용 중인 고유ID' in r.body, '')
+    os.makedirs(os.path.join(repos_dir, 'Orphan_1.git'))
+    r = u2.post('/repo/new', {'repoId': 'Orphan_1', 'name': '남은 디렉토리', 'description': ''})
+    check('DB 에 없는 디렉토리가 남아 있으면 거부', '남아 있어' in r.body and q1("SELECT COUNT(*) FROM GC_REPO") == '1', '')
+    os.rmdir(os.path.join(repos_dir, 'Orphan_1.git'))
+
+    # --- 빈 저장소 ---
+    clone_url = 'http://127.0.0.1:%d/git/Proj_1.git' % PORT
+    r = u2.get('/repo/Proj_1')
+    check('빈 저장소 페이지: 제목, 설정 버튼(소유자), 설명, 안내, clone 주소', r.status == 200
+          and '<h1 class="gc-repo-title"><a href="/repo/Proj_1">&lt;b&gt;첫&lt;/b&gt; 저장소</a></h1>' in r.body
+          and 'href="/repo/Proj_1/settings/users">설정</a>' in r.body
+          and '설명 첫 줄\n&lt;i&gt;둘째&lt;/i&gt; 줄' in r.body and '아직 커밋이 없습니다' in r.body
+          and ('id="gc-clone-url">%s</code>' % clone_url) in r.body and 'git push -u origin main' in r.body, r.status)
+    check('저장소 메뉴에 반영 (소유자닉네임/이름)', '<a href="/repo/Proj_1">새닉네임/&lt;b&gt;첫&lt;/b&gt; 저장소</a>' in r.body, '')
+    r = u2.get('/repo/Proj_1/tree/src')
+    check('빈 저장소의 하위 경로는 404', r.status == 404, r.status)
+
+    # --- 내용 올리기 (테스트 쪽 시스템 git 으로 bare 디렉토리에 직접 push) ---
+    push_content(bare)
+    r = u2.get('/repo/Proj_1')
+    body = r.body
+    check('저장소 페이지: 브랜치, 최근 커밋(이스케이프)', r.status == 200 and '브랜치 <strong>main</strong>' in body
+          and '첫 커밋 &lt;b&gt;메시지&lt;/b&gt;' in body and 'Tester' in body, r.status)
+    names = re.findall(r'<td><a href="[^"]*">([^<]*)</a>', body)
+    check('최상위 목록: 폴더 먼저, 그다음 파일 (이름 순서)', names == ['docs', 'img', 'src', 'sub', 'README.md',
+          'a#b%c d.txt', 'big.txt', 'bin.dat', 'crlf.txt', 'empty.txt', 'euckr.txt'], names)
+    check('목록 링크: 폴더는 tree, 파일은 blob, 특수문자 인코딩', 'href="/repo/Proj_1/tree/docs"' in body
+          and 'href="/repo/Proj_1/blob/README.md"' in body and 'href="/repo/Proj_1/blob/a%23b%25c%20d.txt"' in body, '')
+    order = [body.find('class="gc-card gc-files"'), body.find('id="gc-clone-url"'), body.find('class="gc-card gc-readme"')]
+    check('순서: 파일 목록 → clone 주소 → README', -1 not in order and order == sorted(order), order)
+    check('README 렌더링: 제목, HTML 원문 무력화', '<h1>프로젝트 제목</h1>' in body
+          and '&lt;script&gt;alert(1)&lt;/script&gt;' in body and '<script>alert' not in body, '')
+    check('README 상대 링크는 파일 화면으로', 'href="/repo/Proj_1/blob/docs/guide.md#sec"' in body
+          and 'href="/repo/Proj_1/blob/src/%ED%95%9C%EA%B8%80%20%ED%8C%8C%EC%9D%BC.txt"' in body
+          and 'href="/repo/Proj_1/blob/docs"' in body, '')
+    check('README 의 저장소 밖 링크, 외부 링크, 앵커는 그대로', 'href="../outside.md"' in body
+          and 'href="https://example.com/"' in body and 'href="#top"' in body, '')
+    check('README 상대 이미지는 원본 주소로', 'src="/repo/Proj_1/raw/img/logo.png"' in body, '')
+
+    # --- 폴더 ---
+    r = u2.get('/repo/Proj_1/tree/src')
+    check('폴더 화면: 경로 표시, 상위 폴더, 한글 파일 이름', r.status == 200 and 'class="gc-breadcrumb"' in r.body
+          and '<strong>src</strong>' in r.body and 'href="/repo/Proj_1" title="상위 폴더">..</a>' in r.body
+          and ('href="/repo/Proj_1/blob/%s">한글 파일.txt</a>' % enc('src/한글 파일.txt')) in r.body
+          and 'id="gc-clone-url"' not in r.body and 'gc-readme' not in r.body, r.status)
+    r = u2.get('/repo/Proj_1/tree/sub/deep')
+    check('하위 폴더: 경로 링크와 상위 폴더', r.status == 200 and 'href="/repo/Proj_1/tree/sub">sub</a>' in r.body
+          and 'href="/repo/Proj_1/tree/sub" title="상위 폴더">..</a>' in r.body and 'x.txt' in r.body, r.status)
+    r = u2.get('/repo/Proj_1/tree/README.md')
+    check('파일을 폴더 주소로 열면 파일 화면으로', r.status == 303 and r.location == '/repo/Proj_1/blob/README.md', r.location)
+    r = u2.get('/repo/Proj_1/tree')
+    check('빈 폴더 경로는 저장소 페이지로', r.status == 303 and r.location == '/repo/Proj_1', r.location)
+    r = u2.get('/repo/Proj_1/tree/no/such')
+    check('없는 폴더는 404', r.status == 404, r.status)
+
+    # --- 파일 ---
+    r = u2.get('/repo/Proj_1/blob/' + enc('src/한글 파일.txt'))
+    check('텍스트 파일: 줄 번호, 이스케이프, 크기', r.status == 200
+          and '<span class="gc-line">안녕하세요</span>\n<span class="gc-line">둘째 줄 &lt;b&gt;태그&lt;/b&gt;</span>' in r.body
+          and '<strong>한글 파일.txt</strong>' in r.body
+          and ('%d B' % len('안녕하세요\n둘째 줄 <b>태그</b>\n'.encode('utf-8'))) in r.body, r.status)
+    r = u2.get('/repo/Proj_1/blob/crlf.txt')
+    check('CRLF 파일은 줄 끝의 CR 제거', '<span class="gc-line">line1</span>\n<span class="gc-line">line2</span>\n</code>' in r.body, '')
+    r = u2.get('/repo/Proj_1/blob/euckr.txt')
+    check('UTF-8 이 아니면 MS949 로 읽기', '한글 EUC-KR' in r.body, '')
+    r = u2.get('/repo/Proj_1/blob/bin.dat')
+    check('바이너리 파일 안내', r.status == 200 and '바이너리 파일이라' in r.body and 'gc-line' not in r.body, '')
+    r = u2.get('/repo/Proj_1/blob/big.txt')
+    check('1MB 넘는 파일 안내', r.status == 200 and '1MB 초과' in r.body and '1.0 MB' in r.body, '')
+    r = u2.get('/repo/Proj_1/blob/empty.txt')
+    check('빈 파일 안내', '빈 파일입니다' in r.body, '')
+    r = u2.get('/repo/Proj_1/blob/' + enc('a#b%c d.txt'))
+    check('특수문자 파일 이름', r.status == 200 and 'special' in r.body, r.status)
+    r = u2.get('/repo/Proj_1/blob/docs')
+    check('폴더를 파일 주소로 열면 폴더 화면으로', r.status == 303 and r.location == '/repo/Proj_1/tree/docs', r.location)
+    r = u2.get('/repo/Proj_1/blob/no_such.txt')
+    check('없는 파일은 404', r.status == 404, r.status)
+    for path in ['/repo/Proj_1/blob/../Proj_1.git/config', '/repo/Proj_1/blob/%2e%2e/x', '/repo/Proj_1/blob/a%2Fb', '/repo/Proj_1/blob/a\\b']:
+        r = u2.get(path)
+        check('경로 조작 거부: ' + path, r.status == 400, r.status)
+
+    # --- 이미지 원본 ---
+    conn = http.client.HTTPConnection('127.0.0.1', PORT, timeout=15)
+    conn.request('GET', '/repo/Proj_1/raw/img/logo.png', headers={'Cookie': 'GCSESSION=' + u2.cookies['GCSESSION']})
+    resp = conn.getresponse()
+    data = resp.read()
+    conn.close()
+    check('이미지 원본 (image/png, 내용 일치, nosniff)', resp.status == 200 and resp.getheader('Content-Type') == 'image/png'
+          and data == PNG_1X1 and resp.getheader('X-Content-Type-Options') == 'nosniff', resp.status)
+    for path in ['/repo/Proj_1/raw/README.md', '/repo/Proj_1/raw/img/x.svg', '/repo/Proj_1/raw/img/none.png']:
+        r = u2.get(path)
+        check('이미지가 아니거나 없는 원본은 404: ' + path, r.status == 404, r.status)
+
+    # --- 권한 ---
+    for path in ['/repo/Proj_1', '/repo/Proj_1/tree/src', '/repo/Proj_1/blob/README.md', '/repo/Proj_1/raw/img/logo.png',
+                 '/repo/Proj_1/settings', '/repo/Proj_1/settings/users', '/repo/Proj_1/settings/delete']:
+        r = u3.get(path)
+        check('권한 없는 사용자는 403: ' + path, r.status == 403, r.status)
+    r = u3.post('/repo/Proj_1/settings/delete', {})
+    check('권한 없는 사용자의 삭제 요청은 403', r.status == 403 and os.path.isdir(bare), r.status)
+    r = u3.get('/')
+    check('권한 없는 저장소는 메뉴에 없음', '/repo/Proj_1"' not in r.body, '')
+    for path in ['/repo/No_Such_Repo', '/repo/a-b', '/repo/abc/tree/x']:
+        r = u2.get(path)
+        check('없는 저장소는 404: ' + path, r.status == 404, r.status)
+    r = m.get('/repo/Proj_1')
+    check('마스터는 소유자가 아니어도 읽기 가능, 설정 버튼은 없음', r.status == 200 and '/settings/users">설정</a>' not in r.body
+          and '내 권한: 마스터 관리자' in r.body, r.status)
+    r = m.get('/repo/Proj_1/settings/users')
+    check('마스터도 소유자가 아니면 저장소 설정은 403', r.status == 403, r.status)
+
+    # --- 저장소 설정 > 사용자 관리 ---
+    r = u2.get('/repo/Proj_1/settings')
+    check('설정 첫 화면은 사용자 관리', r.status == 303 and r.location == '/repo/Proj_1/settings/users', r.location)
+    r = u2.get('/repo/Proj_1/settings/users')
+    check('사용자 관리 화면: 돌아가기 버튼, 메뉴 2개, 빈 목록, 추가 칸', r.status == 200
+          and 'href="/repo/Proj_1">저장소로 돌아가기</a>' in r.body and '>사용자 관리</a>' in r.body
+          and '>저장소 삭제</a>' in r.body and '아직 권한을 받은 사용자가 없습니다' in r.body
+          and 'action="/repo/Proj_1/settings/users/add"' in r.body, r.status)
+    add_errors = [
+        ({'userId': '', 'permType': 'READ'}, '추가할 사용자의 ID'),
+        ({'userId': 'nobody_here', 'permType': 'READ'}, '인 사용자가 없습니다'),
+        ({'userId': 'user_two', 'permType': 'READ'}, '소유자는 이미'),
+        ({'userId': MASTER_ID.lower(), 'permType': 'READ'}, '마스터 관리자는 이미'),
+        ({'userId': 'user_three', 'permType': 'ADMIN'}, '권한 종류를 골라'),
+    ]
+    for form, expect in add_errors:
+        r = u2.post('/repo/Proj_1/settings/users/add', form)
+        check('사용자 추가 거부: %s' % (form['userId'] or '(빈 값)'), r.status == 200 and expect in r.body, expect)
+    r = u2.post('/repo/Proj_1/settings/users/add', {'userId': 'user_three', 'permType': 'READ'}, csrf=False)
+    check('CSRF 없는 사용자 추가는 403', r.status == 403, r.status)
+    r = u2.post('/repo/Proj_1/settings/users/add', {'userId': 'USER_THREE', 'permType': 'READ'})
+    check('사용자 추가 (ID 대소문자 무시)', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM") == 'READ', r.status)
+    r = u2.get('/repo/Proj_1/settings/users')
+    u3_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'user_three'")
+    check('목록에 추가한 사용자 (ID, 닉네임, 권한 선택, 삭제 확인)', 'user_three' in r.body and '셋째' in r.body
+          and '<option value="READ" selected>읽기 전용</option>' in r.body and 'data-confirm="user_three 사용자의 권한을 철회할까요?"' in r.body
+          and ('name="userNo" value="%s"' % u3_no) in r.body and '읽기 전용 권한을 주었습니다' in r.body, '')
+    r = u2.post('/repo/Proj_1/settings/users/add', {'userId': 'user_three', 'permType': 'PUSH'})
+    check('이미 있는 사용자는 다시 추가하지 않음', '이미 목록에 있는 사용자' in r.body, '')
+    r = u3.get('/repo/Proj_1')
+    check('읽기 전용 사용자: 저장소 보기 가능, 설정 버튼 없음, 메뉴에 표시', r.status == 200 and '내 권한: 읽기 전용' in r.body
+          and '/settings/users">설정</a>' not in r.body and '<a href="/repo/Proj_1">' in r.body, r.status)
+    check('읽기 전용 사용자도 저장소 설정은 403', u3.get('/repo/Proj_1/settings/users').status == 403, '')
+    r = u2.post('/repo/Proj_1/settings/users/update', {'userNo': u3_no, 'permType': 'PUSH'})
+    check('권한 종류 변경 (푸시 허용)', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM") == 'PUSH'
+          and '내 권한: 푸시 허용' in u3.get('/repo/Proj_1').body, r.status)
+    r = u2.post('/repo/Proj_1/settings/users/update', {'userNo': u3_no, 'permType': 'OWNER'})
+    check('잘못된 권한 종류는 400', r.status == 400, r.status)
+    r = u2.post('/repo/Proj_1/settings/users/update', {'userNo': 'abc', 'permType': 'READ'})
+    check('잘못된 사용자 값은 400', r.status == 400, r.status)
+    update("INSERT INTO GC_REPO_PERM (REPO_NO, USER_NO, PERM_TYPE, CREATED_AT) SELECT r.REPO_NO, u.USER_NO, 'READ', NOW()"
+           " FROM GC_REPO r, GC_USER u WHERE r.REPO_ID = 'Proj_1' AND u.USER_ID IN ('%s', 'user_two')" % MASTER_ID)
+    r = u2.get('/repo/Proj_1/settings/users')
+    check('목록에는 소유자와 마스터가 나오지 않음', r.body.count('name="userNo"') == 2 and MASTER_ID not in r.body
+          and '>user_two<' not in r.body, r.body.count('name="userNo"'))
+    update("DELETE FROM GC_REPO_PERM WHERE USER_NO <> %s" % u3_no)
+    r = u2.post('/repo/Proj_1/settings/users/remove', {'userNo': u3_no})
+    check('권한 철회', r.status == 303 and q1("SELECT COUNT(*) FROM GC_REPO_PERM") == '0'
+          and u3.get('/repo/Proj_1').status == 403, r.status)
+    r = u2.post('/repo/Proj_1/settings/users/remove', {'userNo': u3_no})
+    r = u2.get('/repo/Proj_1/settings/users')
+    check('목록에 없는 사용자 철회는 안내만', '목록에 없는 사용자입니다' in r.body, '')
+    check('ADMIN 로그: 권한 추가, 변경, 철회', log_count('저장소 권한 추가: Proj_1 / USER_THREE%', 'ADMIN') == 1
+          and log_count('저장소 권한 변경: Proj_1 / user_three / 푸시 허용', 'ADMIN') == 1
+          and log_count('저장소 권한 철회: Proj_1 / user_three', 'ADMIN') == 1, '')
+
+    # --- 저장소 삭제 ---
+    u2.post('/repo/Proj_1/settings/users/add', {'userId': 'user_three', 'permType': 'READ'})
+    u2.get('/repo/Proj_1/blob/README.md')  # pack 파일을 연 뒤에도 지울 수 있는지 본다.
+    r = u2.get('/repo/Proj_1/settings/delete')
+    check('삭제 확인 화면', r.status == 200 and '되돌릴 수 없습니다' in r.body
+          and 'action="/repo/Proj_1/settings/delete"' in r.body and 'href="/repo/Proj_1">취소</a>' in r.body, r.status)
+    r = u2.post('/repo/Proj_1/settings/delete', {}, csrf=False)
+    check('CSRF 없는 삭제는 403', r.status == 403 and os.path.isdir(bare), r.status)
+    r = u2.post('/repo/Proj_1/settings/delete', {})
+    check('삭제 -> 로그인 직후 화면', r.status == 303 and r.location == '/', (r.status, r.location))
+    trash = os.path.join(GITCAFE_DIR, 'trash')
+    check('삭제: 디렉토리, DB 행, 권한 행, 휴지통 모두 정리', not os.path.exists(bare)
+          and q1("SELECT COUNT(*) FROM GC_REPO") == '0' and q1("SELECT COUNT(*) FROM GC_REPO_PERM") == '0'
+          and (not os.path.isdir(trash) or os.listdir(trash) == []), os.listdir(trash) if os.path.isdir(trash) else '')
+    r = u2.get('/')
+    check('삭제 안내, 메뉴에서 사라짐', '을(를) 삭제했습니다' in r.body and '/repo/Proj_1"' not in r.body, '')
+    check('삭제한 저장소는 404', u2.get('/repo/Proj_1').status == 404, '')
+    check('ADMIN 로그: 저장소 삭제', log_count('저장소 삭제: Proj_1', 'ADMIN') == 1, '')
+    r = u2.post('/repo/new', {'repoId': 'proj_1', 'name': '다시 만든 저장소', 'description': ''})
+    check('지운 고유ID 로 다시 만들기 (빈 저장소)', r.status == 303 and '아직 커밋이 없습니다' in u2.get('/repo/proj_1').body, r.status)
+
+    # --- 파일 위치 ---
+    home = os.path.dirname(GITCAFE_DIR)
+    check('JGit 이 ~/.gitcafe 밖에 파일을 만들지 않음 (~/.config, ~/.gitconfig 없음)', sorted(os.listdir(home)) == ['.gitcafe'], os.listdir(home))
+
+
+# =============================================================================================
 def final_checks():
     print('== 마무리 검사')
     check('ERROR 로그 없음', log_count('%', 'ERROR') == 0, q("SELECT MESSAGE FROM GC_LOG WHERE LOG_TYPE='ERROR'"))
@@ -572,6 +863,7 @@ def final_checks():
 try:
     stage3()
     stage4()
+    stage5()
     final_checks()
 except Exception as e:
     import traceback

@@ -89,6 +89,25 @@ public final class GitCafeHome {
     }
 
     /**
+     * 삭제 중인 저장소를 잠시 옮겨 두는 디렉토리를 반환한다. 필요할 때 만들고, 기동할 때 남은 내용을 지운다.
+     *
+     * @return ~/.gitcafe/trash 디렉토리
+     */
+    public File getTrashDir() {
+        return new File(root, "trash");
+    }
+
+    /**
+     * JGit 라이브러리가 쓰는 내부 설정 파일을 반환한다. (파일 시스템의 시각 정밀도 측정값 등)
+     * JGit 의 기본 위치(~/.config/jgit/config) 대신 이 파일을 쓰게 해서 모든 파일이 ~/.gitcafe 안에 있게 한다.
+     *
+     * @return ~/.gitcafe/jgit.config 파일
+     */
+    public File getJGitConfigFile() {
+        return new File(root, "jgit.config");
+    }
+
+    /**
      * 파일 로그가 들어가는 디렉토리를 반환한다.
      *
      * @return ~/.gitcafe/logs 디렉토리

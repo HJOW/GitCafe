@@ -23,8 +23,19 @@ import org.duckdns.hjow.gitcafe.config.InitialSetup;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
 import org.duckdns.hjow.gitcafe.config.SettingKey;
 import org.duckdns.hjow.gitcafe.db.Database;
+import org.duckdns.hjow.gitcafe.db.RepoInfo;
 import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.db.UserDao;
+import org.duckdns.hjow.gitcafe.git.GitEnvironment;
+import org.duckdns.hjow.gitcafe.git.RepoBrowser;
+import org.duckdns.hjow.gitcafe.git.RepoStorage;
+import org.duckdns.hjow.gitcafe.repo.RepoException;
+import org.duckdns.hjow.gitcafe.repo.RepoRole;
+import org.duckdns.hjow.gitcafe.repo.RepoService;
+import org.duckdns.hjow.gitcafe.util.Sizes;
+import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.util.SystemReader;
+import org.duckdns.hjow.gitcafe.http.Cookie;
 import org.duckdns.hjow.gitcafe.http.HttpHandler;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpResponse;
@@ -93,14 +104,17 @@ public final class WebProbe {
         GitCafeHome home = GitCafeHome.resolve();
         home.ensureDirectories();
         LogSetup.init(home);
+        GitEnvironment.install(home);
 
         unitChecks(unitDir);
 
         // --- 운영 코드와 같은 순서로 조립한다. (GitCafe.main 참고) ---
+        GitEnvironment.install(home);
         ServerConfig config = ServerConfig.load(home);
         Database database = new Database(home);
         database.open();
         GitCafeContext context = new GitCafeContext(home, config, database, "probe");
+        context.getRepoStorage().purgeTrash();
         WebApplication application = new WebApplication(context);
         HttpServer server = new HttpServer("127.0.0.1", port, probeRoutes(context, application.getHandler()));
         server.start();
@@ -274,7 +288,88 @@ public final class WebProbe {
         now.addAndGet(TimeUnit.DAYS.toMillis(4));
         guard.recordFailure("someone", "10.0.0.4");
         check("보관 기간(3일)이 지난 기록은 정리", query(db, "SELECT COUNT(*) FROM GC_LOGIN_FAIL").equals("1\n"), null);
+
+        stage5Checks(unitHome, db, master);
         db.close();
+    }
+
+    /**
+     * 단계 5 (저장소) 의 단위 검사를 한다. JGit 실행 환경, 역할 판정, 저장소 디렉토리 관리, 저장소 생성/삭제.
+     *
+     * @param unitHome 단위 검사용 데이터 디렉토리
+     * @param db       단위 검사용 DB (초기설정이 끝난 상태)
+     * @param master   단위 검사용 DB 의 마스터 관리자
+     * @throws Exception 검사 준비에 실패한 경우
+     */
+    private static void stage5Checks(GitCafeHome unitHome, Database db, User master) throws Exception {
+        check("JGit 전용 SystemReader 설치", GitEnvironment.isInstalled(), null);
+        check("JGit 시스템/사용자 설정은 빈 설정", SystemReader.getInstance().getSystemConfig().toText().isEmpty()
+                && SystemReader.getInstance().getUserConfig().toText().isEmpty(), null);
+
+        check("역할: 읽기", !RepoRole.NONE.canRead() && RepoRole.READ.canRead() && RepoRole.PUSH.canRead()
+                && RepoRole.OWNER.canRead() && RepoRole.MASTER.canRead(), null);
+        check("역할: push 는 PUSH, OWNER, MASTER", !RepoRole.READ.canPush() && RepoRole.PUSH.canPush()
+                && RepoRole.OWNER.canPush() && RepoRole.MASTER.canPush() && !RepoRole.NONE.canPush(), null);
+        check("역할: 설정은 소유자만", RepoRole.OWNER.isOwner() && !RepoRole.MASTER.isOwner(), null);
+        check("크기 표시", Sizes.format(512).equals("512 B") && Sizes.format(1536).equals("1.5 KB")
+                && Sizes.format(5L * 1024 * 1024).equals("5.0 MB"), Sizes.format(1536));
+
+        RepoStorage storage = new RepoStorage(unitHome);
+        boolean rejected = false;
+        try {
+            storage.directoryOf("../evil");
+        } catch (IllegalArgumentException e) {
+            rejected = true;
+        }
+        check("형식이 틀린 고유ID 로는 경로를 만들지 않음", rejected, null);
+        storage.create("Unit_Repo");
+        File dir = storage.directoryOf("Unit_Repo");
+        String headFile = new String(java.nio.file.Files.readAllBytes(new File(dir, "HEAD").toPath()), "UTF-8").trim();
+        check("bare 저장소 생성, 기본 브랜치 main", dir.isDirectory() && new File(dir, "objects").isDirectory()
+                && headFile.equals("ref: refs/heads/main"), headFile);
+        try (Repository repo = storage.open("Unit_Repo")) {
+            check("빈 저장소는 보여줄 커밋 없음", repo.isBare() && RepoBrowser.resolveHead(repo) == null, null);
+        }
+        boolean dup = false;
+        try {
+            storage.create("Unit_Repo");
+        } catch (java.io.IOException e) {
+            dup = true;
+        }
+        check("같은 디렉토리가 있으면 만들지 않음", dup, null);
+        File trashed = storage.moveToTrash("Unit_Repo");
+        check("휴지통으로 옮기기", trashed != null && trashed.isDirectory() && !dir.exists()
+                && trashed.getParentFile().equals(unitHome.getTrashDir()), trashed);
+        storage.restoreFromTrash(trashed, "Unit_Repo");
+        check("휴지통에서 되돌리기", dir.isDirectory() && !trashed.exists(), null);
+        trashed = storage.moveToTrash("Unit_Repo");
+        storage.purgeTrash();
+        check("휴지통 비우기", !trashed.exists() && unitHome.getTrashDir().list().length == 0, null);
+        check("없는 저장소는 옮길 것 없음", storage.moveToTrash("Unit_Repo") == null, null);
+
+        RepoService service = new RepoService(db, storage);
+        RepoInfo created = service.create(master, "Svc_Repo", "서비스 저장소", "설명");
+        check("저장소 생성: DB 행과 디렉토리", created != null && created.getRepoId().equals("Svc_Repo")
+                && created.getOwnerNickname().equals("MASTER") && storage.exists("Svc_Repo"), null);
+        String message = null;
+        try {
+            service.create(master, "svc_repo", "중복", "");
+        } catch (RepoException e) {
+            message = e.getMessage();
+        }
+        check("대소문자만 다른 고유ID 거부", message != null && message.contains("이미 사용 중"), message);
+        new File(unitHome.getReposDir(), "Left_Over.git").mkdirs();
+        message = null;
+        try {
+            service.create(master, "Left_Over", "남은 디렉토리", "");
+        } catch (RepoException e) {
+            message = e.getMessage();
+        }
+        check("DB 에 없는 디렉토리가 남아 있으면 거부, DB 에도 넣지 않음", message != null && message.contains("남아 있어")
+                && query(db, "SELECT COUNT(*) FROM GC_REPO WHERE REPO_ID = 'Left_Over'").equals("0\n"), message);
+        service.delete(created);
+        check("저장소 삭제: DB 행, 디렉토리, 휴지통 모두 정리", !storage.exists("Svc_Repo")
+                && query(db, "SELECT COUNT(*) FROM GC_REPO").equals("0\n") && unitHome.getTrashDir().list().length == 0, null);
     }
 
     /**
@@ -286,6 +381,7 @@ public final class WebProbe {
      *   <li>{@code /__probe/setting?key=...&value=...} : 실행 중 설정을 바꾼다. (메모리 값도 함께 바뀐다)</li>
      *   <li>{@code /__probe/sessions} : 보관 중인 세션 수를 돌려준다.</li>
      *   <li>{@code /__probe/adduser?id=&nick=&email=&pw=} : 일반 사용자를 등록하고 일련번호를 돌려준다.</li>
+     *   <li>{@code /__probe/login?id=&next=} : 지정한 사용자로 로그인한 세션을 만들고 next 주소로 보낸다. (화면 캡처용)</li>
      * </ul>
      *
      * @param context GitCafe 실행 환경
@@ -321,6 +417,18 @@ public final class WebProbe {
                     return;
                 case "/__probe/sessions":
                     res.sendText(200, String.valueOf(context.getSessionManager().size()));
+                    return;
+                case "/__probe/login":
+                    // 화면 캡처용: 지정한 사용자로 로그인한 세션을 만들고 next 주소로 보낸다.
+                    final String loginId = req.getQueryParam("id");
+                    User target = db.execute(conn -> UserDao.findByUserId(conn, loginId));
+                    if (target == null) {
+                        res.sendText(404, "no user");
+                        return;
+                    }
+                    Session session = context.getSessionManager().create(target.getUserNo());
+                    res.addCookie(new Cookie(SessionManager.COOKIE_NAME, session.getId()));
+                    res.redirect(req.getQueryParam("next") == null ? "/" : req.getQueryParam("next"));
                     return;
                 case "/__probe/adduser":
                     final PasswordHash hash = PasswordHasher.hash(req.getQueryParam("pw"));

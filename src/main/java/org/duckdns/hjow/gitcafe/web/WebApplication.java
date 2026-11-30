@@ -9,6 +9,9 @@ import org.duckdns.hjow.gitcafe.http.HttpHandler;
 import org.duckdns.hjow.gitcafe.http.Router;
 import org.duckdns.hjow.gitcafe.http.StaticResourceHandler;
 import org.duckdns.hjow.gitcafe.web.account.ProfileHandler;
+import org.duckdns.hjow.gitcafe.web.repo.RepoCreateHandler;
+import org.duckdns.hjow.gitcafe.web.repo.RepoSettingsHandler;
+import org.duckdns.hjow.gitcafe.web.repo.RepoViewHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LoginHandler;
 import org.duckdns.hjow.gitcafe.web.auth.LogoutHandler;
 import org.duckdns.hjow.gitcafe.web.auth.SetupHandler;
@@ -83,6 +86,23 @@ public final class WebApplication {
         router.post("/me/profile", profile::updateProfile);
         router.post("/me/password", profile::changePassword);
         router.post("/me/token", profile::issueToken);
+
+        RepoCreateHandler repoCreate = new RepoCreateHandler(context, layout);
+        router.get("/repo/new", repoCreate::show);
+        router.post("/repo/new", repoCreate::submit);
+        RepoViewHandler repoView = new RepoViewHandler(context, layout);
+        router.get("/repo/{id}", repoView::root);
+        router.get("/repo/{id}/tree/{path*}", repoView::tree);
+        router.get("/repo/{id}/blob/{path*}", repoView::blob);
+        router.get("/repo/{id}/raw/{path*}", repoView::raw);
+        RepoSettingsHandler repoSettings = new RepoSettingsHandler(context, layout);
+        router.get("/repo/{id}/settings", repoSettings::index);
+        router.get("/repo/{id}/settings/users", repoSettings::users);
+        router.post("/repo/{id}/settings/users/add", repoSettings::addUser);
+        router.post("/repo/{id}/settings/users/update", repoSettings::updateUser);
+        router.post("/repo/{id}/settings/users/remove", repoSettings::removeUser);
+        router.get("/repo/{id}/settings/delete", repoSettings::confirmDelete);
+        router.post("/repo/{id}/settings/delete", repoSettings::delete);
 
         // 아직 만들지 않은 화면은 "준비 중" 으로 연결해 둔다. (게시판: 단계 7, 관리: 단계 8)
         router.get("/board/{boardNo}", new ComingSoonHandler(layout, "게시판"));

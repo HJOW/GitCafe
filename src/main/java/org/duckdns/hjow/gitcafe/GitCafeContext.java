@@ -8,7 +8,9 @@ import org.duckdns.hjow.gitcafe.config.GitCafeHome;
 import org.duckdns.hjow.gitcafe.config.InitialSetup;
 import org.duckdns.hjow.gitcafe.config.ServerConfig;
 import org.duckdns.hjow.gitcafe.db.Database;
+import org.duckdns.hjow.gitcafe.git.RepoStorage;
 import org.duckdns.hjow.gitcafe.log.DbLogger;
+import org.duckdns.hjow.gitcafe.repo.RepoService;
 
 /**
  * GitCafe 가 실행되는 동안 공유하는 객체들을 한데 묶은 실행 환경.
@@ -45,11 +47,17 @@ public final class GitCafeContext {
     /** 웹 로그인 판정기. */
     private final LoginService loginService;
 
+    /** bare 저장소 디렉토리 관리자. */
+    private final RepoStorage repoStorage;
+
+    /** 저장소 생성/삭제 서비스. */
+    private final RepoService repoService;
+
     /** GitCafe 버전 문자열. */
     private final String version;
 
     /**
-     * 실행 환경을 만든다. 나머지 공유 객체(설정, 로그, 초기설정, 세션, 로그인)는 넘겨받은 데이터베이스로 직접 만든다.
+     * 실행 환경을 만든다. 나머지 공유 객체(설정, 로그, 초기설정, 세션, 로그인, 저장소)는 넘겨받은 데이터베이스로 직접 만든다.
      *
      * @param home         GitCafe 데이터 디렉토리
      * @param serverConfig 서버 기동 설정
@@ -66,6 +74,8 @@ public final class GitCafeContext {
         this.sessionManager = new SessionManager(dbSettings);
         this.loginGuard = new LoginGuard(database, dbSettings);
         this.loginService = new LoginService(database, loginGuard, dbLogger);
+        this.repoStorage = new RepoStorage(home);
+        this.repoService = new RepoService(database, repoStorage);
         this.version = version;
     }
 
@@ -148,6 +158,24 @@ public final class GitCafeContext {
      */
     public LoginService getLoginService() {
         return loginService;
+    }
+
+    /**
+     * bare 저장소 디렉토리 관리자를 반환한다.
+     *
+     * @return 저장소 디렉토리 관리자
+     */
+    public RepoStorage getRepoStorage() {
+        return repoStorage;
+    }
+
+    /**
+     * 저장소 생성/삭제 서비스를 반환한다.
+     *
+     * @return 저장소 서비스
+     */
+    public RepoService getRepoService() {
+        return repoService;
     }
 
     /**

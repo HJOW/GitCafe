@@ -183,6 +183,8 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
     db/gitcafe.mv.db       H2 데이터 파일
     repos/{고유ID}.git     bare 저장소
     logs/gitcafe.0.log     파일 로그 (java.util.logging, UTF-8). 5MB 를 넘으면 gitcafe.1.log ... 로 밀려나며 최대 5개 유지
+    trash/                 삭제 중인 저장소를 잠시 옮겨 두는 곳 (단계 5). 기동할 때 남은 것을 지운다.
+    jgit.config            JGit 내부 설정 (파일 시스템 측정값 등, 단계 5). JGit 기본 위치 ~/.config/jgit/config 대신 쓴다.
   ```
 * **서버 기동 설정** (`gitcafe.properties`): 포트 기본값 8080, 바인딩 주소 기본값 `0.0.0.0`.
   서버를 띄우기 전에 필요한 값이므로 DB 가 아닌 파일에 둔다.
@@ -308,11 +310,53 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * 토큰 발급/재발급은 `POST /me/token` 하나로 한다. 재발급 버튼은 확인 창을 띄운다. ADMIN 로그에 "토큰 발급"/"토큰 재발급" 을 남기며 토큰 값은 기록하지 않는다.
 * 정보수정, 비밀번호 변경, 토큰 발급은 본인의 일이지만 감사 기록을 위해 ADMIN 유형 로그로 남긴다.
 
+## 2.9 단계 5 를 구현하면서 정한 사항
+코드에 이미 반영되어 있다.
+
+### JGit 실행 환경 (`GitEnvironment`)
+* JGit 5.13 의 기본 `SystemReader` 는 ① 시스템 설정 위치를 찾으려고 **외부 `git` 명령을 실행**하고 ② 서버 실행자의 `~/.gitconfig` 를 읽고
+  ③ `~/.config/jgit/config` 에 기록한다. (javap 로 확인) 그래서 GitCafe 전용 `SystemReader` 를 기동할 때 설치한다.
+  시스템/사용자 설정은 빈 설정, JGit 내부 설정은 `~/.gitcafe/jgit.config` 이다. 저장소별 설정(저장소의 config 파일)은 그대로 쓴다.
+* `GitCafe.main` 이 DB 를 열기 전에 `GitEnvironment.install(home)` 을 호출한다. 테스트(`WebProbe`)도 같은 순서를 따른다.
+
+### 저장소 생성 / 삭제
+* 새 저장소의 기본 브랜치는 **main** 이다. (`RepoStorage.DEFAULT_BRANCH`) 저장소 페이지는 HEAD 가 가리키는 브랜치가 없으면
+  main → master → 이름 순 첫 브랜치 순서로 대신 보여준다. (master 만 push 한 경우 대비)
+* 생성: DB 행 등록과 디렉토리 생성을 한 트랜잭션 안에서 하고, 커밋 전에 실패하면 롤백하고 디렉토리를 지운다.
+  DB 에는 없는데 같은 이름의 디렉토리가 남아 있으면 **덮어쓰지 않고 거부**한다. (관리자가 직접 지워야 함, 파일 로그에 경고)
+* 삭제: 디렉토리를 `~/.gitcafe/trash` 로 **이름 바꾸기 한 번으로 옮긴 뒤** DB 행을 지우고(권한 행은 외래 키로 함께 삭제), 휴지통에서 지운다.
+  * Windows 에서 다른 요청이 파일을 쓰고 있어 옮기지 못하면 아무것도 지우지 않고 "사용 중" 안내를 보여준다.
+  * DB 삭제에 실패하면 디렉토리를 되돌린다. 다 지우지 못한 파일은 휴지통에 남았다가 다음 기동 때 지운다.
+* JGit `Repository` 는 요청마다 열고 반드시 닫는다. (Windows 에서 열린 pack 파일이 있으면 삭제가 실패한다. 테스트로 확인함)
+
+### 권한
+* 권한 판정은 `RepoAccess.roleOf` 한 곳에서 한다. (잠긴 사용자 → NONE, 소유자 → OWNER, 마스터 → MASTER, 권한 행 → READ/PUSH)
+  단계 6 의 git 접근도 이 판정을 쓴다.
+* 저장소 설정(사용자 관리, 삭제)은 **소유자만** 쓸 수 있다. 마스터도 소유자가 아니면 403 이다. (2.4 절 대로 관리 메뉴에서 관리)
+* 사용자 추가는 ID 로 한다. 소유자, 마스터, 이미 목록에 있는 사용자, 없는 ID 는 안내 문구와 함께 거부한다.
+  권한 변경/철회 폼은 사용자 일련번호(`userNo`)를 보낸다.
+* 저장소 관리 작업(생성, 삭제, 권한 추가/변경/철회)은 ADMIN 로그로 남긴다.
+
+### 저장소 페이지
+* 제목(이름) 옆에 설정 버튼(소유자만), 그 아래 "소유자닉네임 / 고유ID · 내 권한", 설명(줄바꿈 유지), 파일 목록(브랜치와 최근 커밋 포함),
+  clone 주소(복사 버튼), README 순서이다. 빈 저장소는 파일 목록 자리에 첫 push 방법을 안내한다.
+* 주소: `/repo/{id}`, `/repo/{id}/tree/{경로}`, `/repo/{id}/blob/{경로}`, `/repo/{id}/raw/{경로}`.
+  폴더 주소로 파일을 열거나 파일 주소로 폴더를 열면 맞는 주소로 보낸다(303).
+* 파일 보기: 줄 번호와 함께 보여준다. 1MB 를 넘거나 바이너리(JGit `RawText.isBinary`)이면 안내 문구만 보여준다.
+  UTF-8 로 읽을 수 없으면 MS949(한국어 Windows)로 읽는다. 맨 앞의 UTF-8 BOM 은 지운다.
+* README: 최상위의 `README.md` (없으면 대소문자만 다른 이름)를 렌더링한다. 상대 경로 링크는 파일 화면 주소로,
+  상대 경로 이미지는 `/raw/` 주소로 바꾼다. 저장소 밖을 가리키는 `../` 링크와 절대 주소는 그대로 둔다.
+* **README 의 표(GFM table)는 렌더링되지 않는다.** commonmark 기본 기능에 표가 없기 때문이다.
+  필요하면 `commonmark-ext-gfm-tables` (같은 0.21.0, BSD-2-Clause) 를 추가해야 하며, 라이브러리 추가는 사용자 승인이 필요하다. (미결정 3 절)
+* `/raw/` 는 이미지(png, jpg, jpeg, gif, webp, bmp, ico, 최대 10MB)만 내려보낸다. 스크립트를 실행할 수 있는 SVG 와 HTML 은 404 이다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
 
-현재 미결정 사항은 없다.
+* **README 의 표 렌더링** (단계 5 에서 발견): commonmark 기본 기능에는 GFM 표가 없어 `| a | b |` 가 글자 그대로 보인다.
+  `org.commonmark:commonmark-ext-gfm-tables:0.21.0` (BSD-2-Clause, commonmark 와 같은 버전) 을 추가할지 사용자 확인이 필요하다.
+  추가하면 Java 8 지원 여부(class major)와 라이선스를 2.1 절 방식으로 확인하고 LICENSE, NOTICE, licenses/, README 표를 함께 고친다.
 
 해결된 항목 기록
 * 토큰 저장 방식 → 평문 저장, 언제든 조회 가능 (1.2 절)
@@ -329,16 +373,18 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 |---|---|---|
 | `(기본)` | 메인 클래스 `GitCafe` (기동/종료), 실행 환경 `GitCafeContext` (설정, DB, 로그, 세션, 로그인 등 공유 객체) | 구현됨 |
 | `.config` | `GitCafeHome`(경로), `ServerConfig`(properties), `SettingKey` + `DbSettings`(DB 설정), `InitialSetup`(초기설정) | 구현됨 |
-| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `TokenDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`) | 단계별 추가 |
+| `.db` | `Database`(H2 연결 풀, `execute`/`inTransaction`), `Schema`(DDL), DAO(`UserDao`, `LoginFailDao`, `BoardDao`, `PostDao`, `RepoDao`, `RepoPermDao`, `TokenDao`)와 행 객체(`User`, `Board`, `Post`, `RepoInfo`, `RepoPermission`), `PermType` | 단계별 추가 |
+| `.repo` | `RepoRole`(역할), `RepoAccess`(권한 판정), `RepoService`(저장소 생성/삭제: DB + 디렉토리), `RepoException` | 구현됨 |
 | `.log` | `LogSetup`, `LogFormatter`, `ConsoleLogHandler`(파일/콘솔 로그), `DbLogger`, `LogType`, `LogLevel`(DB 로그) | 구현됨 |
 | `.http` | HTTP/1.1 서버. 아래 "HTTP 패키지 사용법" 참고 | 구현됨 |
 | `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
 | `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), 필터 5개(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler`, `ComingSoonHandler`(임시) | 단계별 추가 |
 | `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
 | `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
+| `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPages`(공통) | 구현됨 |
 | `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
-| `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시) | 구현됨 |
-| `.git` | JGit 연동 (저장소 생성/삭제, Smart HTTP 처리, 트리/파일 조회) | 단계 5, 6 |
+| `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시), `Sizes`(크기 표시) | 구현됨 |
+| `.git` | `GitEnvironment`(JGit 실행 환경), `RepoStorage`(bare 저장소 디렉토리), `RepoBrowser`(HEAD 의 폴더/파일 읽기). Smart HTTP 처리는 단계 6 | 일부 구현 |
 
 DB 작업은 DAO 의 static 메소드에 연결을 넘겨 호출한다: `User u = database.execute(conn -> UserDao.findByUserId(conn, id));`
 여러 작업을 한 트랜잭션으로 묶으려면 `database.inTransaction(conn -> { ...; return null; })` 를 쓴다. (예외가 나면 롤백)
@@ -385,7 +431,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `/` | 로그인 직후 화면 (공지사항 최상위 게시글) |
 | `/repo/new` | 저장소 생성 |
 | `/repo/{고유ID}` , `/repo/{고유ID}/tree/{경로}`, `/repo/{고유ID}/blob/{경로}` | 저장소 페이지, 폴더, 파일 |
-| `/repo/{고유ID}/settings/users`, `/repo/{고유ID}/settings/delete` | 저장소 설정 |
+| `/repo/{고유ID}/raw/{경로}` | 이미지 원본 (README 의 상대 경로 이미지용, 이미지 확장자만) |
+| `/repo/{고유ID}/settings` (→ users), `/settings/users` (POST `/users/add`, `/users/update`, `/users/remove`), `/settings/delete` (GET 확인, POST 삭제) | 저장소 설정 |
+| `/me` (POST `/me/profile`, `/me/password`, `/me/token`) | 정보수정 |
+| `/logout` (POST 만) | 로그아웃 |
 | `/board/{게시판번호}`, `/board/{게시판번호}/{글번호}` | 게시판 목록, 글 보기/쓰기/수정 |
 | `/me` | 정보수정 |
 | `/admin/users`, `/admin/repos`, `/admin/boards`, `/admin/settings`, `/admin/logs` | 관리 |
@@ -446,14 +495,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] git 설정 안내 표시 (1.5 절의 명령, 사용자 값 채움, bash/PowerShell 용과 cmd 용)
 
 ## 단계 5. 저장소 (웹)
-- [ ] 입력 검증 (고유ID, 이름, 설명 규칙)
-- [ ] 저장소 생성 (DB 등록 + JGit bare 저장소 생성, 실패 시 정리)
-- [ ] 권한 판정 공통 로직 (소유자 / READ / PUSH / 마스터)
-- [ ] 저장소 페이지 (제목, 설정 버튼, 루트 파일 목록, clone 주소, README.md 렌더링)
-- [ ] 폴더 진입, 파일 내용 보기 (바이너리/대용량 처리, 경로 검증)
-- [ ] 빈 저장소 처리
-- [ ] 저장소 설정 > 사용자 관리 (목록, 권한 변경, 권한 철회, 추가)
-- [ ] 저장소 설정 > 저장소 삭제 (확인 후 DB 및 디렉토리 삭제, 로그인 직후 화면으로 이동)
+- [x] 입력 검증 (고유ID, 이름, 설명 규칙)
+- [x] 저장소 생성 (DB 등록 + JGit bare 저장소 생성, 실패 시 정리)
+- [x] 권한 판정 공통 로직 (소유자 / READ / PUSH / 마스터)
+- [x] 저장소 페이지 (제목, 설정 버튼, 루트 파일 목록, clone 주소, README.md 렌더링)
+- [x] 폴더 진입, 파일 내용 보기 (바이너리/대용량 처리, 경로 검증)
+- [x] 빈 저장소 처리
+- [x] 저장소 설정 > 사용자 관리 (목록, 권한 변경, 권한 철회, 추가)
+- [x] 저장소 설정 > 저장소 삭제 (확인 후 DB 및 디렉토리 삭제, 로그인 직후 화면으로 이동)
 
 ## 단계 6. Git Smart HTTP
 - [ ] Basic 인증 (ID + 토큰), 잠금/토큰 무효 확인, 1.5 절의 응답 규칙
@@ -496,16 +545,19 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 4 완료)
-* **단계 4 (대시보드 공통 / 정보수정) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
+## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 5 완료)
+* **단계 5 (저장소 웹) 까지 끝났다.** 단계마다 커밋한다. (커밋 메시지: "단계 N 완료: ...")
   * 처음 실행하면 모든 화면이 `/setup` 으로 가고, 마스터 관리자(ID, 비밀번호)를 만들면 `/login` 으로 간다.
   * 로그인하면 상단 바(메뉴 5개, 닉네임, 로그아웃)와 공지사항(시스템 게시판의 최근 글, 없으면 빈 공간)이 나온다.
   * 정보수정(`/me`)에서 닉네임, 이메일, 비밀번호를 바꾸고 git 토큰을 발급/재발급하며, 셸별 git 설정 명령을 복사할 수 있다.
+  * 저장소를 만들고(`/repo/new`), 저장소 페이지에서 파일과 폴더, README 를 보고, 설정에서 사용자 권한을 주거나 저장소를 지울 수 있다.
+  * **아직 `git clone`/`push` 는 안 된다.** 저장소 페이지의 clone 주소(`/git/{고유ID}.git`)는 단계 6 에서 동작하게 만든다.
+    (테스트는 bare 디렉토리에 시스템 git 으로 직접 push 해서 내용을 넣는다)
   * **"준비 중" 화면**: 게시판(`/board/{번호}`)과 관리 5개 화면은 아직 `ComingSoonHandler` 이다. (단계 7, 8)
-  * **저장소 메뉴의 링크(`/repo/{고유ID}`)와 "저장소 생성"(`/repo/new`)은 아직 404 이다.** 단계 5 에서 만든다.
-  * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 패키지 구성은 4.1 절에 있다.
+  * 정해진 사항은 2.7 절(단계 3), 2.8 절(단계 4), 2.9 절(단계 5), 패키지 구성은 4.1 절, 주소는 4.3 절에 있다.
   * **사용자 확인이 필요할 수 있는 변경**: 1.5 절(확정)의 PowerShell 명령은 PowerShell 5.1 에서 4번째 줄이 실패해서 `--%` 를 쓰도록 바꿨다. (1.5 절 끝에 기록)
     또 닉네임과 이메일에 `'` `"` `\` `%` 를 쓸 수 없게 했다. (2.8 절)
+  * **미결정 사항 1건**: README 의 표 렌더링을 위한 라이브러리 추가 여부 (3 절)
 * 소스 구조는 Maven 표준(1.1 절)이다. 리소스의 클래스패스 경로: `/org/duckdns/hjow/gitcafe/web/templates/`, `/org/duckdns/hjow/gitcafe/web/static/`
   (`Template.BASE_PATH`, `WebApplication.STATIC_BASE_PATH`). Eclipse 에서는 Maven > Update Project 를 한 번 실행해 주는 것이 안전하다.
 * **통합 테스트가 두 벌 있다.** 기반/HTTP 서버용(`run-integration-tests.sh`)과 웹 화면용(`run-web-tests.sh`). (6.2 절)
@@ -521,6 +573,21 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   * `mvn package` 를 실행하면 실행 jar `target/gitcafe.jar` 가 나온다. Main-Class 는 `org.duckdns.hjow.gitcafe.GitCafe` 이다.
 * 라이선스 파일(`LICENSE`, `NOTICE`, `licenses/`)은 단계 0 에서 작성했다. 라이브러리를 추가하거나 버전을 바꾸면 세 곳과
   README.md, README.ko.md 의 라이브러리 표를 함께 고친다.
+
+### 단계 5 검증 결과
+웹 화면 테스트를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행해 모두 통과했다. (단위 63개, 웹 226개 항목, 단계 3, 4 포함)
+기존 통합 테스트 통과, javadoc 경고 0건, `com.sun` 사용 없음.
+* 단위 검사 추가 (18개): JGit 전용 SystemReader 설치와 빈 시스템/사용자 설정, 역할 판정표, 크기 표시,
+  저장소 디렉토리(형식이 틀린 고유ID 거부, main 기본 브랜치, 중복 거부, 휴지통 옮기기/되돌리기/비우기),
+  저장소 서비스(생성, 대소문자만 다른 고유ID 거부, 남은 디렉토리 거부, 삭제 후 정리)
+* 웹 화면 검사 추가 (98개): 생성 거부 사례 11가지와 이스케이프, 생성 결과(디렉토리, HEAD, DB, 로그, 메뉴), 빈 저장소 안내,
+  **테스트 쪽 시스템 git 으로 bare 디렉토리에 직접 push 한 뒤 `git repack` 으로 pack 파일을 만들어** 저장소 페이지(브랜치, 커밋, 목록 순서,
+  README 렌더링과 상대 링크/이미지 변환), 폴더(경로 표시, 상위 폴더, 한글 이름), 파일(줄 번호, CRLF, MS949, 바이너리, 1MB 초과, 빈 파일,
+  특수문자 이름), 주소 바로잡기(303), 경로 조작 거부(`..`, `%2e%2e`, `%2F`, 역슬래시), 이미지 원본(SVG 거부), 권한(없음 403, 마스터 읽기만,
+  읽기 전용/푸시 허용), 사용자 관리(거부 5가지, 대소문자 무시, 변경, 철회, 소유자/마스터 목록 제외, CSRF), 삭제(확인 화면, CSRF,
+  **pack 파일을 연 뒤에도 삭제 성공**, 디렉토리/DB/권한/휴지통 정리, 같은 고유ID 재생성), 홈 디렉토리에 `.gitcafe` 외 파일 없음
+* 헤드리스 Chrome 으로 주요 화면(로그인, 메뉴, 정보수정, 저장소, 파일, 설정, 빈 저장소, 입력 오류)을 캡처해 눈으로 확인했다.
+  README 코드 블록의 첫 줄 밀림과 어두운 화면의 삭제 버튼 대비를 이때 찾아 고쳤다.
 
 ### 단계 4 검증 결과
 웹 화면 테스트를 **Java 8(1.8.0_202)과 Java 25 양쪽에서** 실행해 모두 통과했다. (단위 45개, 웹 128개 항목, 단계 3 포함)
@@ -606,6 +673,12 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   시간이 걸리는 동작은 `WebProbe.unitChecks` 에서 가짜 시계로 검사한다. 기능을 고친 뒤에는 Java 8 과 최신 Java 양쪽으로 실행해 본다.
 * `web_test.py` 는 접속자 IP 기준 차단을 보려고 127.0.0.2, 127.0.0.3 을 출발 주소로 쓴다. (Windows 에서 동작 확인함)
   비밀번호 오류 검사 뒤에는 `GC_LOGIN_FAIL` 을 비워 다음 검사가 차단되지 않게 한다.
+* `web_test.py` 는 테스트 쪽에서 시스템 git 을 쓴다. (단계 4 의 안내 명령 실행, 단계 5 의 내용 push)
+  사용자의 git 설정을 건드리지 않도록 항상 `GIT_CONFIG_GLOBAL` 을 `target/web-work/shell` 아래 임시 파일로 바꿔서 실행한다.
+  Windows 에는 `C:\Windows\System32\bash.exe`(WSL)가 있으므로 bash 는 `shutil.which('bash')` 의 절대 경로로 실행한다.
+* 화면을 눈으로 확인하려면: `WebProbe` 를 띄우고 데이터를 만든 뒤, 헤드리스 Chrome 으로
+  `chrome --headless=new --user-data-dir=<임시> --window-size=1280,1000 --screenshot=out.png "http://127.0.0.1:포트/__probe/login?id=사용자ID&next=/repo/..."`
+  를 실행한다. `/__probe/login` 은 지정한 사용자의 세션을 만들어 주는 시험용 주소이다. (펼친 메뉴는 받은 HTML 의 `<details>` 에 `open` 을 넣어 파일로 저장한 뒤 캡처)
 
 ### 테스트할 때 지킬 것
 * **실제 홈 폴더의 `~/.gitcafe` 를 건드리지 않는다.** JVM 옵션 `-Duser.home=<임시 디렉토리>` 를 주면 그 아래에 `.gitcafe` 가 만들어진다.
@@ -617,11 +690,16 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 출력을 파이프로 받을 때 한글을 제대로 보려면 Java 8 은 `-Dsun.stdout.encoding=UTF-8`, Java 19 이상은 `-Dstdout.encoding=UTF-8` 을 준다.
 
 ## 6.3 다음 작업
-1. 단계 5 (저장소 웹)
-   * JGit 이 `~/.gitcafe` 밖의 파일(`~/.gitconfig`, `~/.config/jgit`)을 읽거나 쓰고
-     시스템 설정 경로를 찾으려 외부 `git` 을 실행하지 않도록 GitCafe 전용 `SystemReader` 를 넣어야 한다. (확인함: JGit 5.13 기본 동작)
-   * 저장소 메뉴는 이미 `RepoDao.listAccessible` / `listAll` 로 만들어진다. 생성, 조회, 삭제, 권한 DAO 를 추가한다.
-   * README 렌더링은 `Markdown.render(text, attributeProviderFactory)` 를 쓴다.
+1. 단계 6 (Git Smart HTTP)
+   * `/git/{고유ID}.git/...` 주소를 `WebApplication.registerRoutes` 에 등록한다. 필터들은 `/git/` 을 이미 건너뛴다.
+     (초기설정 전 503, 세션/로그인/CSRF 검사 없음) 오류는 `ErrorPages` 가 텍스트로 응답한다.
+   * 인증: Basic 헤더의 ID 로 `UserDao.findByUserId`, 토큰은 `TokenDao.find` 의 값과 `SecureTokens.constantTimeEquals` 로 비교한다.
+     잠긴 사용자, 토큰 없음은 401. 응답 규칙은 1.5 절.
+   * 권한: `RepoAccess.roleOf` → `canRead()` (upload-pack), `canPush()` (receive-pack). 저장소는 `RepoStorage.open(repo.getRepoId())` 로 열고 반드시 닫는다.
+   * 요청 본문은 `HttpRequest.getBodyStream()` (chunked, gzip 이 풀린 상태), 응답은 `HttpResponse.getOutputStream()` (chunked).
+   * 빈 저장소에 main 이 아닌 브랜치를 처음 push 하면 HEAD 가 비어 있게 된다. 화면은 `RepoBrowser` 가 대신 보여주지만,
+     clone 할 때를 위해 첫 push 때 HEAD 를 그 브랜치로 맞출지 정한다.
+   * 단계 4 에서 확인한 셸별 안내 명령으로 실제 clone / push 를 확인하고 README.md, README.ko.md 의 "(예정)" 표시를 정리한다.
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.
@@ -644,3 +722,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * **DB 연결은 반드시 try-with-resources 로 닫는다.** 연결 풀은 최대 30개이고, 반납하지 않으면 10초 대기 후 예외가 난다.
 * **핸들러에서 예외를 직접 잡아 화면에 내보내지 않는다.** 그대로 던지면 `WebDispatcher` 가 파일 로그와 DB 로그에 남기고 500 화면을 보낸다.
 * HTTP 서버의 종료는 진행 중인 요청을 최대 5초 기다린 뒤 남은 연결을 끊는다.
+* **저장소 디렉토리 경로는 반드시 DB 의 고유ID(`RepoInfo.getRepoId()`)로 만든다.** 주소에서 받은 값은 대소문자가 다를 수 있다.
+  `RepoStorage.directoryOf` 는 형식이 틀린 고유ID 를 거부한다.
+* **JGit `Repository` 는 try-with-resources 로 꼭 닫는다.** 닫지 않으면 Windows 에서 pack 파일이 잠겨 저장소 삭제가 "사용 중" 으로 실패한다.
+* 저장소 화면의 사용자 값(이름, 설명, 파일 이름, 커밋 메시지, 파일 내용)은 모두 `Html.escape` 를 거친다. README 는 `Markdown.render` 로만 HTML 로 바꾼다.
