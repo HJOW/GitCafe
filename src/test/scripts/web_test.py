@@ -1638,6 +1638,74 @@ def stage8_settings():
           == current['login.fail.max.count'])
 
 
+def stage8_logs():
+    print('== 단계 8-5. 관리 > 로그 조회, ADMIN 로그')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    a = logged_in_client('board_a', 'board-a-pass')
+    total = int(q1("SELECT COUNT(*) FROM GC_LOG"))
+    newest = q1("SELECT MESSAGE FROM GC_LOG ORDER BY CREATED_AT DESC, LOG_NO DESC FETCH FIRST 1 ROWS ONLY")
+    r = m.get('/admin/logs')
+    rows = re.findall(r'<td class="gc-col-date">\d{4}-\d\d-\d\d \d\d:\d\d:\d\d</td>', r.body)
+    check('로그 목록: 전체 건수, 최근 로그부터, 한 쪽 50건', r.status == 200 and ('%d건' % total) in r.body
+          and html.escape(newest, quote=True).replace('&#x27;', '&#39;') in r.body and len(rows) == min(50, total)
+          and 'href="/admin/logs" class="gc-active"' in r.body, (total, len(rows)))
+    check('로그 목록: 검색 칸 (유형, 심각도, 기간, 키워드)', all(x in r.body for x in [
+        'name="type"', '<option value="ADMIN">관리 (ADMIN)</option>', 'name="level"', 'name="from"', 'name="to"', 'name="q"']))
+    check('로그 쪽 이동', total <= 50 or 'href="/admin/logs?page=2">2</a>' in r.body)
+
+    admin_count = int(q1("SELECT COUNT(*) FROM GC_LOG WHERE LOG_TYPE = 'ADMIN'"))
+    r = m.get('/admin/logs?type=ADMIN')
+    types = re.findall(r'<td class="gc-col-date">[^<]*</td><td>([^<]*)</td>', r.body)
+    check('유형 조건', ('%d건' % admin_count) in r.body and types and set(types) == {'관리'}
+          and '<option value="ADMIN" selected>' in r.body, (admin_count, set(types)))
+    warn_count = int(q1("SELECT COUNT(*) FROM GC_LOG WHERE LOG_LEVEL = 'WARN'"))
+    r = m.get('/admin/logs?level=WARN')
+    check('심각도 조건', ('%d건' % warn_count) in r.body and 'gc-badge-muted">INFO<' not in r.body, warn_count)
+    r = m.get('/admin/logs?type=NOPE&level=x')
+    check('알 수 없는 유형과 심각도는 전체', ('%d건' % total) in r.body)
+
+    update("INSERT INTO GC_LOG (LOG_TYPE, LOG_LEVEL, USER_ID, CLIENT_IP, MESSAGE, DETAIL, CREATED_AT) VALUES ('GIT', 'WARN',"
+           " 'someone', '10.1.2.3', '<script>zqx</script> 100%_done', 'line1' || CHAR(10) || '<b>trace</b>',"
+           " TIMESTAMP '2026-01-15 10:00:00')")
+    log_no = q1("SELECT LOG_NO FROM GC_LOG WHERE USER_ID = 'someone'")
+    q_ = urllib.parse.quote
+    for keyword, expect in [('100%_done', 1), ('100%_d', 1), ('100x', 0), ('zqx', 1), ('ZQX', 1),
+                            ('someone', 1), ('10.1.2.3', 1), ('%_d', 1)]:
+        r = m.get('/admin/logs?q=' + q_(keyword))
+        check('키워드 조건 (%%, _ 는 글자 그대로, 대소문자 무시): %s → %d건' % (keyword, expect), ('>%d건<' % expect) in r.body)
+    r = m.get('/admin/logs?q=done')
+    check('메시지 이스케이프, 상세 표시', '&lt;script&gt;zqx&lt;/script&gt; 100%_done' in r.body and '<script>zqx' not in r.body
+          and 'gc-badge-muted">상세<' in r.body and 'gc-badge-warn">WARN<' in r.body)
+    for query, expect in [('from=2026-01-15&to=2026-01-15', 1), ('from=2026-01-16&to=2026-01-14', 1),
+                          ('from=2026-01-16&to=2026-01-20', 0), ('to=2026-01-14', 0), ('to=2026-01-15', 1)]:
+        r = m.get('/admin/logs?' + query)
+        check('기간 조건: %s → %d건' % (query, expect), ('>%d건<' % expect) in r.body)
+    r = m.get('/admin/logs?from=2026-13-40&to=abc')
+    check('형식이 틀린 날짜는 무시하고 안내', ('>%d건<' % (total + 1)) in r.body
+          and '시작일 형식이 올바르지 않아 무시했습니다' in r.body and '종료일 형식이' in r.body)
+
+    r = m.get('/admin/logs?type=GIT&q=' + q_('100%_done'))
+    link = '/admin/logs/%s?type=GIT&amp;q=100%%25_done&amp;page=1' % log_no
+    check('상세 링크에 검색 조건 유지', ('href="%s"' % link) in r.body, link)
+    r = m.get(link.replace('&amp;', '&'))
+    check('로그 상세: 항목, 상세 내용 이스케이프, 목록으로 돌아가는 링크', r.status == 200 and all(x in r.body for x in [
+        '로그 #%s' % log_no, '2026-01-15 10:00:00', 'Git (GIT)', 'someone', '10.1.2.3',
+        '&lt;script&gt;zqx&lt;/script&gt; 100%_done', 'line1\n&lt;b&gt;trace&lt;/b&gt;',
+        'href="/admin/logs?type=GIT&amp;q=100%25_done&amp;page=1"']) and '<b>trace' not in r.body, r.status)
+    for p in ['/admin/logs/999999999', '/admin/logs/abc', '/admin/logs/0']:
+        check('없는 로그 404: ' + p, m.get(p).status == 404)
+    update("DELETE FROM GC_LOG WHERE USER_ID = 'someone'")
+    check('일반 사용자의 로그 조회는 403', a.get('/admin/logs').status == 403 and a.get('/admin/logs/%s' % log_no).status == 403)
+
+    for prefix in ['사용자 생성:', '사용자 정보 수정:', '사용자 비밀번호 변경:', '토큰 무효화:', '사용자 잠금:', '사용자 잠금 해제:',
+                   '사용자 삭제:', '저장소 권한 추가:', '저장소 권한 변경:', '저장소 권한 철회:', '저장소 소유자 변경:', '저장소 삭제:',
+                   '게시판 신설:', '게시판 설정 변경:', '게시판 삭제:', '기본 설정 변경:', '서버 기동 설정 변경:',
+                   '게시글 등록:', '게시글 수정:', '게시글 삭제:']:
+        check('ADMIN 로그 기록: ' + prefix, log_count(prefix + '%', 'ADMIN') >= 1)
+    check('관리 작업 로그에 관리자 ID 와 IP', q("SELECT USER_ID, CLIENT_IP FROM GC_LOG WHERE LOG_TYPE = 'ADMIN'"
+                                         " AND MESSAGE LIKE '사용자 생성: Made_1%'") == MASTER_ID + '\t127.0.0.1\n')
+
+
 # =============================================================================================
 def final_checks():
     print('== 마무리 검사')
@@ -1654,6 +1722,7 @@ try:
     stage8_repos(made_no)
     stage8_boards()
     stage8_settings()
+    stage8_logs()
     final_checks()
 except Exception as e:
     import traceback
