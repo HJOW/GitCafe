@@ -3,10 +3,13 @@ package org.duckdns.hjow.gitcafe.util;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import org.duckdns.hjow.gitcafe.i18n.Msg;
+
 /**
  * 사용자 입력 값의 형식 규칙(AGENTS.md, PROGRESS.md 2.4 절)을 한곳에 모은 검증 유틸리티 클래스.
  *
- * <p>각 check 메소드는 값이 규칙에 맞으면 null 을, 맞지 않으면 화면에 그대로 보여줄 한글 안내 문구를 반환한다.
+ * <p>각 check 메소드는 값이 규칙에 맞으면 null 을, 맞지 않으면 안내 문구({@link Msg}: 문구 키와 자리 값)를 반환한다.
+ * 화면 언어로 바꾸는 일은 호출한 쪽이 한다.
  * 중복 여부(고유값)는 DB 를 조회해야 하므로 여기서 검사하지 않는다.</p>
  *
  * <p>앞뒤 공백을 허용하지 않는 값(닉네임, 이메일, 저장소 이름)은 {@link #trim(String)} 으로 정리한 뒤 검사한다.
@@ -101,11 +104,11 @@ public final class Validators {
      * 사용자 ID 형식을 검사한다. (영문, 숫자, 언더바 4~40자)
      *
      * @param userId 검사할 값
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkUserId(String userId) {
+    public static Msg checkUserId(String userId) {
         if (userId == null || !ID_PATTERN.matcher(userId).matches()) {
-            return "ID 는 영문, 숫자, 언더바(_)만 써서 4자 이상 40자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.userId");
         }
         return null;
     }
@@ -114,14 +117,14 @@ public final class Validators {
      * 비밀번호 형식을 검사한다. (8~128자, 조합 규칙 없음)
      *
      * @param password 검사할 값
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkPassword(String password) {
+    public static Msg checkPassword(String password) {
         if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
-            return "비밀번호는 " + PASSWORD_MIN + "자 이상 " + PASSWORD_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.passwordLength", PASSWORD_MIN, PASSWORD_MAX);
         }
         if (hasControlChar(password, false)) {
-            return "비밀번호에 쓸 수 없는 문자가 있습니다.";
+            return Msg.of("common.validate.passwordChars");
         }
         return null;
     }
@@ -131,20 +134,20 @@ public final class Validators {
      *
      * @param nickname 검사할 값 (앞뒤 공백을 지운 값)
      * @param master   검사 대상이 마스터 관리자이면 true
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkNickname(String nickname, boolean master) {
+    public static Msg checkNickname(String nickname, boolean master) {
         if (nickname == null || nickname.length() < NICKNAME_MIN || nickname.length() > NICKNAME_MAX) {
-            return "닉네임은 " + NICKNAME_MIN + "자 이상 " + NICKNAME_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.nicknameLength", NICKNAME_MIN, NICKNAME_MAX);
         }
         if (nickname.indexOf('/') >= 0 || hasControlChar(nickname, false)) {
-            return "닉네임에는 / 기호와 제어 문자를 쓸 수 없습니다.";
+            return Msg.of("common.validate.nicknameSlash");
         }
         if (hasShellUnsafe(nickname)) {
-            return "닉네임에는 따옴표(' \"), 역슬래시(\\), % 기호를 쓸 수 없습니다.";
+            return Msg.of("common.validate.nicknameShell");
         }
         if (!master && nickname.toUpperCase(Locale.ROOT).equals(MASTER_NICKNAME)) {
-            return "MASTER 는 마스터 관리자 전용 닉네임이라 쓸 수 없습니다.";
+            return Msg.of("common.validate.nicknameMaster");
         }
         return null;
     }
@@ -153,26 +156,26 @@ public final class Validators {
      * 이메일 형식을 검사한다. (4~40자, @ 기호가 정확히 하나, @ 앞뒤가 비어 있지 않음, 공백과 제어 문자 불가)
      *
      * @param email 검사할 값 (앞뒤 공백을 지운 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkEmail(String email) {
+    public static Msg checkEmail(String email) {
         if (email == null || email.length() < EMAIL_MIN || email.length() > EMAIL_MAX) {
-            return "이메일은 " + EMAIL_MIN + "자 이상 " + EMAIL_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.emailLength", EMAIL_MIN, EMAIL_MAX);
         }
         int at = email.indexOf('@');
         if (at <= 0 || at != email.lastIndexOf('@') || at == email.length() - 1) {
-            return "이메일에는 @ 기호가 하나 있어야 하고, @ 앞뒤가 비어 있으면 안 됩니다.";
+            return Msg.of("common.validate.emailAt");
         }
         for (int i = 0; i < email.length(); i++) {
             if (Character.isWhitespace(email.charAt(i))) {
-                return "이메일에는 공백을 쓸 수 없습니다.";
+                return Msg.of("common.validate.emailSpace");
             }
         }
         if (hasControlChar(email, false)) {
-            return "이메일에 쓸 수 없는 문자가 있습니다.";
+            return Msg.of("common.validate.emailChars");
         }
         if (hasShellUnsafe(email)) {
-            return "이메일에는 따옴표(' \"), 역슬래시(\\), % 기호를 쓸 수 없습니다.";
+            return Msg.of("common.validate.emailShell");
         }
         return null;
     }
@@ -181,11 +184,11 @@ public final class Validators {
      * 저장소 고유ID 형식을 검사한다. (영문, 숫자, 언더바 4~40자)
      *
      * @param repoId 검사할 값
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkRepoId(String repoId) {
+    public static Msg checkRepoId(String repoId) {
         if (repoId == null || !ID_PATTERN.matcher(repoId).matches()) {
-            return "고유ID 는 영문, 숫자, 언더바(_)만 써서 4자 이상 40자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.repoId");
         }
         return null;
     }
@@ -204,19 +207,19 @@ public final class Validators {
      * 저장소 이름 형식을 검사한다. (2~255자, &amp; ! @ % 기호와 제어 문자 불가, 중복 허용)
      *
      * @param name 검사할 값 (앞뒤 공백을 지운 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkRepoName(String name) {
+    public static Msg checkRepoName(String name) {
         if (name == null || name.length() < REPO_NAME_MIN || name.length() > REPO_NAME_MAX) {
-            return "이름은 " + REPO_NAME_MIN + "자 이상 " + REPO_NAME_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.repoNameLength", REPO_NAME_MIN, REPO_NAME_MAX);
         }
         for (int i = 0; i < name.length(); i++) {
             if (REPO_NAME_FORBIDDEN.indexOf(name.charAt(i)) >= 0) {
-                return "이름에는 & ! @ % 기호를 쓸 수 없습니다.";
+                return Msg.of("common.validate.repoNameChars");
             }
         }
         if (hasControlChar(name, false)) {
-            return "이름에는 제어 문자를 쓸 수 없습니다.";
+            return Msg.of("common.validate.repoNameControl");
         }
         return null;
     }
@@ -225,14 +228,14 @@ public final class Validators {
      * 저장소 설명 형식을 검사한다. (0~3999자, 줄바꿈과 탭 외의 제어 문자 불가)
      *
      * @param description 검사할 값 ({@link #normalizeNewlines(String)} 로 줄바꿈을 정리한 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkRepoDescription(String description) {
+    public static Msg checkRepoDescription(String description) {
         if (description != null && description.length() > REPO_DESCRIPTION_MAX) {
-            return "설명은 " + REPO_DESCRIPTION_MAX + "자 이하로 입력해 주세요. (현재 " + description.length() + "자)";
+            return Msg.of("common.validate.repoDescriptionLength", REPO_DESCRIPTION_MAX, description.length());
         }
         if (description != null && hasControlChar(description, true)) {
-            return "설명에 쓸 수 없는 문자가 있습니다.";
+            return Msg.of("common.validate.repoDescriptionChars");
         }
         return null;
     }
@@ -241,14 +244,14 @@ public final class Validators {
      * 게시글 제목 형식을 검사한다. (1~255자, 제어 문자 불가)
      *
      * @param title 검사할 값 (앞뒤 공백을 지운 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkPostTitle(String title) {
+    public static Msg checkPostTitle(String title) {
         if (title == null || title.isEmpty() || title.length() > POST_TITLE_MAX) {
-            return "제목은 1자 이상 " + POST_TITLE_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.postTitleLength", POST_TITLE_MAX);
         }
         if (hasControlChar(title, false)) {
-            return "제목에는 제어 문자를 쓸 수 없습니다.";
+            return Msg.of("common.validate.postTitleControl");
         }
         return null;
     }
@@ -257,17 +260,17 @@ public final class Validators {
      * 게시글 본문 형식을 검사한다. (공백만으로 이루어지지 않은 1~20000자, 줄바꿈과 탭 외의 제어 문자 불가)
      *
      * @param content 검사할 값 ({@link #normalizeNewlines(String)} 로 줄바꿈을 정리한 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkPostContent(String content) {
+    public static Msg checkPostContent(String content) {
         if (content == null || content.trim().isEmpty()) {
-            return "본문을 입력해 주세요.";
+            return Msg.of("common.validate.postContentEmpty");
         }
         if (content.length() > POST_CONTENT_MAX) {
-            return "본문은 " + POST_CONTENT_MAX + "자 이하로 입력해 주세요. (현재 " + content.length() + "자)";
+            return Msg.of("common.validate.postContentLength", POST_CONTENT_MAX, content.length());
         }
         if (hasControlChar(content, true)) {
-            return "본문에 쓸 수 없는 문자가 있습니다.";
+            return Msg.of("common.validate.postContentChars");
         }
         return null;
     }
@@ -276,14 +279,14 @@ public final class Validators {
      * 게시판 이름 형식을 검사한다. (1~100자, 제어 문자 불가, 중복 허용)
      *
      * @param name 검사할 값 (앞뒤 공백을 지운 값)
-     * @return 규칙에 맞으면 null, 아니면 안내 문구
+     * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
      */
-    public static String checkBoardName(String name) {
+    public static Msg checkBoardName(String name) {
         if (name == null || name.isEmpty() || name.length() > BOARD_NAME_MAX) {
-            return "게시판 이름은 1자 이상 " + BOARD_NAME_MAX + "자 이하로 입력해 주세요.";
+            return Msg.of("common.validate.boardNameLength", BOARD_NAME_MAX);
         }
         if (hasControlChar(name, false)) {
-            return "게시판 이름에는 제어 문자를 쓸 수 없습니다.";
+            return Msg.of("common.validate.boardNameControl");
         }
         return null;
     }

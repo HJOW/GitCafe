@@ -140,7 +140,7 @@ public final class AdminRepoHandler {
         AdminPages.requireMaster(request);
         final RepoInfo repo = loadRepo(request);
         final String ownerId = Validators.trim(Web.form(request, "ownerId"));
-        String error = context.getDatabase().inTransaction(conn -> RepoPermissions.changeOwner(conn, repo, ownerId));
+        String error = Web.t(request, context.getDatabase().inTransaction(conn -> RepoPermissions.changeOwner(conn, repo, ownerId)));
         if (error != null) {
             renderDetail(request, response, repo, error, ownerId, "");
             return;
@@ -169,7 +169,7 @@ public final class AdminRepoHandler {
         } else if (type == null) {
             error = "권한 종류를 골라 주세요.";
         } else {
-            error = context.getDatabase().execute(conn -> RepoPermissions.grant(conn, repo, userId, type));
+            error = Web.t(request, context.getDatabase().execute(conn -> RepoPermissions.grant(conn, repo, userId, type)));
         }
         if (error != null) {
             renderDetail(request, response, repo, error, "", userId);
@@ -243,7 +243,7 @@ public final class AdminRepoHandler {
         try {
             context.getRepoService().delete(repo);
         } catch (RepoException e) {
-            Web.flash(request, true, e.getMessage());
+            Web.flash(request, true, Web.t(request, e.getMsg()));
             response.redirect(repoUrl(repo) + "#delete");
             return;
         }

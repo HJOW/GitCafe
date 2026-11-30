@@ -39,7 +39,7 @@ public final class AdminFilter implements HttpFilter {
         if (path.equals(ADMIN_PATH) || path.startsWith(ADMIN_PATH + "/")) {
             User user = Web.user(request);
             if (user == null || !user.isMaster()) {
-                throw new HttpException(HttpStatus.FORBIDDEN, "관리자만 사용할 수 있는 메뉴입니다.");
+                throw HttpException.localized(HttpStatus.FORBIDDEN, "common.error.adminMenuOnly");
             }
         }
         next.handle(request, response);

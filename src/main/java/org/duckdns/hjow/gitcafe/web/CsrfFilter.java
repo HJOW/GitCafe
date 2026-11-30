@@ -66,8 +66,7 @@ public final class CsrfFilter implements HttpFilter {
         if (request.getMethod().equals("POST")) {
             String sent = request.getFormParam(Web.CSRF_FIELD);
             if (!SecureTokens.constantTimeEquals(sent, token)) {
-                throw new HttpException(HttpStatus.FORBIDDEN,
-                        "보안 확인 값이 맞지 않아 요청을 처리하지 않았습니다. 페이지를 새로 고친 뒤 다시 시도해 주세요.");
+                throw HttpException.localized(HttpStatus.FORBIDDEN, "common.error.csrf");
             }
         }
         next.handle(request, response);

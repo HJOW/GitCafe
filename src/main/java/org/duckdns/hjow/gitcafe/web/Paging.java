@@ -2,6 +2,7 @@ package org.duckdns.hjow.gitcafe.web;
 
 import java.util.function.IntFunction;
 
+import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.util.Validators;
 import org.duckdns.hjow.gitcafe.web.view.Html;
 
@@ -13,7 +14,7 @@ import org.duckdns.hjow.gitcafe.web.view.Html;
  * long total = ...;                                     // 전체 건수
  * Paging paging = Paging.of(Web.query(request, "page"), 20, total);
  * List&lt;Post&gt; posts = PostDao.listPage(conn, boardNo, paging.getOffset(), paging.getPageSize());
- * String pagerHtml = paging.html(page -&gt; "/board/1?page=" + page);
+ * String pagerHtml = paging.html(request, page -&gt; "/board/1?page=" + page);
  * </pre>
  *
  * <p>쪽 번호는 1부터 시작한다. 잘못된 값이나 범위를 벗어난 값은 가장 가까운 쪽으로 바로잡는다.</p>
@@ -128,18 +129,19 @@ public final class Paging {
     /**
      * 쪽 이동 링크 HTML 을 만든다. 쪽이 하나뿐이면 빈 문자열을 반환한다.
      *
+     * @param request    요청 (링크 글자의 화면 언어를 정하는 데 쓴다)
      * @param urlForPage 쪽 번호로 그 쪽의 주소를 만드는 함수. 결과는 이미 인코딩된 주소여야 한다. (HTML 이스케이프는 이 메소드가 한다)
      * @return 쪽 이동 링크 HTML
      */
-    public String html(IntFunction<String> urlForPage) {
+    public String html(HttpRequest request, IntFunction<String> urlForPage) {
         if (totalPages <= 1) {
             return "";
         }
         StringBuilder sb = new StringBuilder(512);
-        sb.append("<nav class=\"gc-pager\" aria-label=\"쪽 이동\">");
+        sb.append("<nav class=\"gc-pager\" aria-label=\"").append(Html.escape(Web.t(request, "common.pager.label"))).append("\">");
         if (page > 1) {
-            link(sb, urlForPage, 1, "처음");
-            link(sb, urlForPage, page - 1, "이전");
+            link(sb, urlForPage, 1, Web.t(request, "common.pager.first"));
+            link(sb, urlForPage, page - 1, Web.t(request, "common.pager.prev"));
         }
         int start = Math.max(1, page - WINDOW);
         int end = Math.min(totalPages, page + WINDOW);
@@ -151,8 +153,8 @@ public final class Paging {
             }
         }
         if (page < totalPages) {
-            link(sb, urlForPage, page + 1, "다음");
-            link(sb, urlForPage, totalPages, "마지막");
+            link(sb, urlForPage, page + 1, Web.t(request, "common.pager.next"));
+            link(sb, urlForPage, totalPages, Web.t(request, "common.pager.last"));
         }
         sb.append("</nav>");
         return sb.toString();
@@ -164,10 +166,10 @@ public final class Paging {
      * @param sb         덧붙일 대상
      * @param urlForPage 쪽 주소를 만드는 함수
      * @param target     이동할 쪽 번호
-     * @param label      링크 글자 (HTML 특수문자가 없는 고정 글자)
+     * @param label      링크 글자 (이스케이프 전)
      */
     private static void link(StringBuilder sb, IntFunction<String> urlForPage, int target, String label) {
         sb.append("<a href=\"").append(Html.escape(urlForPage.apply(target)))
-                .append("\">").append(label).append("</a>");
+                .append("\">").append(Html.escape(label)).append("</a>");
     }
 }

@@ -131,7 +131,7 @@ public final class AdminLogHandler {
             }
             sb.append("</tbody></table>");
         }
-        sb.append(paging.html(page -> listUrl(filter, page))).append("</section>");
+        sb.append(paging.html(request, page -> listUrl(filter, page))).append("</section>");
         String alert = notices.isEmpty() ? "" : Layout.alert(true, String.join(" ", notices));
         AdminPages.render(layout, request, response, PATH, TITLE, alert, sb.toString());
     }

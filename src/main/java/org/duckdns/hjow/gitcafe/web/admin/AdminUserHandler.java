@@ -105,15 +105,15 @@ public final class AdminUserHandler {
         final String nickname = Validators.trim(Web.form(request, "nickname"));
         final String email = Validators.trim(Web.form(request, "email"));
         String password = Web.form(request, "password");
-        String error = Validators.checkUserId(userId);
+        String error = Web.t(request, Validators.checkUserId(userId));
         if (error == null) {
-            error = Validators.checkNickname(nickname, false);
+            error = Web.t(request, Validators.checkNickname(nickname, false));
         }
         if (error == null) {
-            error = Validators.checkEmail(email);
+            error = Web.t(request, Validators.checkEmail(email));
         }
         if (error == null) {
-            error = Validators.checkPassword(password);
+            error = Web.t(request, Validators.checkPassword(password));
         }
         if (error == null && !password.equals(Web.form(request, "passwordConfirm"))) {
             error = "비밀번호 확인이 일치하지 않습니다.";
@@ -182,9 +182,9 @@ public final class AdminUserHandler {
         String emailInput = Validators.trim(Web.form(request, "email"));
         // 마스터 관리자만 이메일을 비워 둘 수 있다.
         final String email = emailInput.isEmpty() && target.isMaster() ? null : emailInput;
-        String error = target.isMaster() ? null : Validators.checkNickname(nickname, false);
+        String error = target.isMaster() ? null : Web.t(request, Validators.checkNickname(nickname, false));
         if (error == null && email != null) {
-            error = Validators.checkEmail(email);
+            error = Web.t(request, Validators.checkEmail(email));
         }
         Database db = context.getDatabase();
         if (error == null) {
@@ -230,7 +230,7 @@ public final class AdminUserHandler {
         User admin = AdminPages.requireMaster(request);
         final User target = loadUser(request);
         String newPassword = Web.form(request, "newPassword");
-        String error = Validators.checkPassword(newPassword);
+        String error = Web.t(request, Validators.checkPassword(newPassword));
         if (error == null && !newPassword.equals(Web.form(request, "newPasswordConfirm"))) {
             error = "새 비밀번호 확인이 일치하지 않습니다.";
         }

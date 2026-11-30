@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="{{lang}}" data-reload-url="{{reloadUrl}}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,6 +13,9 @@
   <div class="gc-header-inner">
     <a class="gc-brand" href="/">GitCafe</a>
     {{{nav}}}
+    <div class="gc-lang">
+      <select id="gc-lang-select" aria-label="{{#common.language}}" title="{{#common.language}}">{{{langOptions}}}</select>
+    </div>
   </div>
 </header>
 <main class="gc-main">

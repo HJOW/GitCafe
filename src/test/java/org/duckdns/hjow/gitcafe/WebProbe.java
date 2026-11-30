@@ -8,6 +8,8 @@ import java.sql.Statement;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -43,6 +45,9 @@ import org.duckdns.hjow.gitcafe.http.HttpServer;
 import org.duckdns.hjow.gitcafe.log.LogSetup;
 import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Validators;
+import org.duckdns.hjow.gitcafe.i18n.Lang;
+import org.duckdns.hjow.gitcafe.i18n.Messages;
+import org.duckdns.hjow.gitcafe.web.LanguageFilter;
 import org.duckdns.hjow.gitcafe.web.WebApplication;
 import org.duckdns.hjow.gitcafe.web.account.GitSetupGuide;
 import org.duckdns.hjow.gitcafe.web.view.Markdown;
@@ -107,6 +112,7 @@ public final class WebProbe {
         GitEnvironment.install(home);
 
         unitChecks(unitDir);
+        i18nChecks();
 
         // --- 운영 코드와 같은 순서로 조립한다. (GitCafe.main 참고) ---
         GitEnvironment.install(home);
@@ -375,6 +381,44 @@ public final class WebProbe {
     }
 
     /**
+     * 다국어 처리를 직접 호출로 검사한다. (언어 판정, 자리 값 채우기, 두 언어의 키 목록)
+     */
+    private static void i18nChecks() {
+        check("언어 판정: 쿠키가 먼저", LanguageFilter.resolve("en", "ko-KR,ko;q=0.9") == Lang.EN
+                && LanguageFilter.resolve("ko", "en-US") == Lang.KO && LanguageFilter.resolve("EN", null) == Lang.EN, null);
+        check("언어 판정: 잘못된 쿠키는 무시", LanguageFilter.resolve("ja", "en") == Lang.EN
+                && LanguageFilter.resolve("", null) == Lang.KO && LanguageFilter.resolve("<x>", "ko") == Lang.KO, null);
+        check("언어 판정: Accept-Language 의 q 순서", LanguageFilter.resolve(null, "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7") == Lang.KO
+                && LanguageFilter.resolve(null, "en-US,en;q=0.9,ko;q=0.8") == Lang.EN
+                && LanguageFilter.resolve(null, "ja,en;q=0.5,ko;q=0.6") == Lang.KO
+                && LanguageFilter.resolve(null, "ko;q=0.2, en;q=0.9") == Lang.EN, null);
+        check("언어 판정: 지원 언어가 없으면 영어, 헤더가 없으면 한국어", LanguageFilter.resolve(null, "ja-JP,fr;q=0.8") == Lang.EN
+                && LanguageFilter.resolve(null, "*") == Lang.EN && LanguageFilter.resolve(null, null) == Lang.KO
+                && LanguageFilter.resolve(null, "  ") == Lang.KO && LanguageFilter.resolve(null, "en;q=abc,ko;q=0") == Lang.EN, null);
+        check("문구 자리 값: 따옴표 그대로, 범위 밖 자리는 그대로", Messages.get(Lang.KO, "repo.perm.noSuchUser", "a'b").equals(
+                "ID 가 a'b 인 사용자가 없습니다.") && Messages.get(Lang.EN, "common.validate.passwordLength", 8, 128)
+                .equals("Enter a password of 8 to 128 characters."), Messages.get(Lang.EN, "common.validate.passwordLength", 8, 128));
+        check("없는 문구 키는 키 그대로", Messages.get(Lang.EN, "no.such.key").equals("no.such.key")
+                && Messages.missingKeys().contains("en:no.such.key"), null);
+        Set<String> ko = Messages.keys(Lang.KO);
+        Set<String> en = Messages.keys(Lang.EN);
+        Set<String> onlyKo = new TreeSet<String>(ko);
+        onlyKo.removeAll(en);
+        Set<String> onlyEn = new TreeSet<String>(en);
+        onlyEn.removeAll(ko);
+        check("한국어와 영어 문구 묶음의 키가 같음 (" + ko.size() + "개)", onlyKo.isEmpty() && onlyEn.isEmpty(),
+                "한국어에만: " + onlyKo + ", 영어에만: " + onlyEn);
+        boolean noHangulInEnglish = true;
+        for (String key : en) {
+            if (Messages.get(Lang.EN, key).matches("(?s).*[가-힣].*")) {
+                noHangulInEnglish = false;
+                System.out.println("  영어 문구에 한글: " + key);
+            }
+        }
+        check("영어 문구 묶음에 한글 없음", noHangulInEnglish, null);
+    }
+
+    /**
      * 시험용 주소(/__probe/...)를 웹 화면 바깥에 덧붙인 핸들러를 만든다. 127.0.0.1 에만 열리는 테스트 서버에서만 쓴다.
      *
      * <ul>
@@ -384,6 +428,7 @@ public final class WebProbe {
      *   <li>{@code /__probe/sessions} : 보관 중인 세션 수를 돌려준다.</li>
      *   <li>{@code /__probe/adduser?id=&nick=&email=&pw=} : 일반 사용자를 등록하고 일련번호를 돌려준다.</li>
      *   <li>{@code /__probe/login?id=&next=} : 지정한 사용자로 로그인한 세션을 만들고 next 주소로 보낸다. (화면 캡처용)</li>
+     *   <li>{@code /__probe/missing-keys} : 지금까지 찾지 못한 화면 문구 키를 줄마다 돌려준다. (단위 검사의 일부러 없는 키는 뺀다)</li>
      * </ul>
      *
      * @param context GitCafe 실행 환경
@@ -416,6 +461,15 @@ public final class WebProbe {
                         }
                     }
                     res.sendText(400, "unknown key");
+                    return;
+                case "/__probe/missing-keys":
+                    StringBuilder missing = new StringBuilder();
+                    for (String key : Messages.missingKeys()) {
+                        if (!key.endsWith(":no.such.key")) {
+                            missing.append(key).append('\n');
+                        }
+                    }
+                    res.sendText(200, missing.toString());
                     return;
                 case "/__probe/sessions":
                     res.sendText(200, String.valueOf(context.getSessionManager().size()));

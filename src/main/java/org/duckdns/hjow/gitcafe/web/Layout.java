@@ -24,13 +24,13 @@ import org.duckdns.hjow.gitcafe.web.view.PageRenderer;
  */
 public final class Layout {
 
-    /** 관리 메뉴의 2레벨 항목. {주소, 이름} 의 목록이다. 마스터 관리자에게만 보인다. */
+    /** 관리 메뉴의 2레벨 항목. {주소, 이름의 문구 키} 의 목록이다. 마스터 관리자에게만 보인다. */
     static final String[][] ADMIN_MENU = {
-        {"/admin/users", "사용자 관리"},
-        {"/admin/repos", "저장소 관리"},
-        {"/admin/boards", "게시판 관리"},
-        {"/admin/settings", "기본 설정"},
-        {"/admin/logs", "로그 조회"},
+        {"/admin/users", "common.nav.admin.users"},
+        {"/admin/repos", "common.nav.admin.repos"},
+        {"/admin/boards", "common.nav.admin.boards"},
+        {"/admin/settings", "common.nav.admin.settings"},
+        {"/admin/logs", "common.nav.admin.logs"},
     };
 
     /** 메뉴를 만들 때 DB 를 조회하는 데 쓰는 실행 환경. */
@@ -53,7 +53,7 @@ public final class Layout {
     /**
      * 관리 메뉴의 2레벨 항목을 반환한다. 관리 화면의 옆 메뉴를 만드는 데 쓴다.
      *
-     * @return {주소, 이름} 의 목록 (복사본이므로 고쳐도 된다)
+     * @return {주소, 이름의 문구 키} 의 목록 (복사본이므로 고쳐도 된다)
      */
     public static String[][] adminMenu() {
         String[][] copy = new String[ADMIN_MENU.length][];
@@ -75,7 +75,8 @@ public final class Layout {
     public String page(HttpRequest request, String title, String contentHtml) throws SQLException {
         User user = Web.user(request);
         String nav = user == null ? "" : navigation(request, user);
-        return renderer.render(title, nav, flashHtml(Web.session(request)) + contentHtml);
+        return renderer.render(Web.lang(request), title, nav, flashHtml(Web.session(request)) + contentHtml,
+                Web.reloadUrl(request));
     }
 
     /**
@@ -91,11 +92,12 @@ public final class Layout {
                 ? RepoDao.listAll(conn) : RepoDao.listAccessible(conn, user.getUserNo()));
         List<Board> boards = context.getDatabase().execute(BoardDao::listAll);
         StringBuilder sb = new StringBuilder(2048);
-        sb.append("<nav class=\"gc-nav\" aria-label=\"주 메뉴\">");
+        sb.append("<nav class=\"gc-nav\" aria-label=\"").append(t(request, "common.nav.mainMenu")).append("\">");
 
-        sb.append("<details class=\"gc-menu\"><summary>저장소</summary><ul class=\"gc-submenu\">");
+        sb.append("<details class=\"gc-menu\"><summary>").append(t(request, "common.nav.repos"))
+                .append("</summary><ul class=\"gc-submenu\">");
         if (repos.isEmpty()) {
-            sb.append("<li class=\"gc-submenu-empty\">저장소가 없습니다.</li>");
+            sb.append("<li class=\"gc-submenu-empty\">").append(t(request, "common.nav.noRepos")).append("</li>");
         }
         for (RepoInfo repo : repos) {
             sb.append("<li><a href=\"/repo/").append(UrlCodec.encode(repo.getRepoId())).append("\">")
@@ -103,11 +105,12 @@ public final class Layout {
         }
         sb.append("</ul></details>");
 
-        sb.append("<a class=\"gc-nav-link\" href=\"/repo/new\">저장소 생성</a>");
+        sb.append("<a class=\"gc-nav-link\" href=\"/repo/new\">").append(t(request, "common.nav.newRepo")).append("</a>");
 
-        sb.append("<details class=\"gc-menu\"><summary>커뮤니티</summary><ul class=\"gc-submenu\">");
+        sb.append("<details class=\"gc-menu\"><summary>").append(t(request, "common.nav.community"))
+                .append("</summary><ul class=\"gc-submenu\">");
         if (boards.isEmpty()) {
-            sb.append("<li class=\"gc-submenu-empty\">게시판이 없습니다.</li>");
+            sb.append("<li class=\"gc-submenu-empty\">").append(t(request, "common.nav.noBoards")).append("</li>");
         }
         for (Board board : boards) {
             sb.append("<li><a href=\"/board/").append(board.getBoardNo()).append("\">")
@@ -115,12 +118,13 @@ public final class Layout {
         }
         sb.append("</ul></details>");
 
-        sb.append("<a class=\"gc-nav-link\" href=\"/me\">정보수정</a>");
+        sb.append("<a class=\"gc-nav-link\" href=\"/me\">").append(t(request, "common.nav.profile")).append("</a>");
 
         if (user.isMaster()) {
-            sb.append("<details class=\"gc-menu\"><summary>관리</summary><ul class=\"gc-submenu\">");
+            sb.append("<details class=\"gc-menu\"><summary>").append(t(request, "common.nav.admin"))
+                    .append("</summary><ul class=\"gc-submenu\">");
             for (String[] item : ADMIN_MENU) {
-                sb.append("<li><a href=\"").append(item[0]).append("\">").append(item[1]).append("</a></li>");
+                sb.append("<li><a href=\"").append(item[0]).append("\">").append(t(request, item[1])).append("</a></li>");
             }
             sb.append("</ul></details>");
         }
@@ -129,9 +133,21 @@ public final class Layout {
         sb.append("<div class=\"gc-userbox\"><span class=\"gc-nickname\">").append(Html.escape(user.getNickname()))
                 .append("</span><form method=\"post\" action=\"/logout\" class=\"gc-inline-form\">")
                 .append(csrfInput(request))
-                .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-ghost\">로그아웃</button>")
+                .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-ghost\">")
+                .append(t(request, "common.nav.logout")).append("</button>")
                 .append("</form></div>");
         return sb.toString();
+    }
+
+    /**
+     * 화면 문구를 이 요청의 언어로 찾아 HTML 이스케이프한다.
+     *
+     * @param request 요청
+     * @param key     문구 키
+     * @return 이스케이프된 문구
+     */
+    private static String t(HttpRequest request, String key) {
+        return Html.escape(Web.t(request, key));
     }
 
     /**

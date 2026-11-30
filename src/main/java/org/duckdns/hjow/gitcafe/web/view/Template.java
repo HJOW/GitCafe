@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.duckdns.hjow.gitcafe.i18n.Lang;
+import org.duckdns.hjow.gitcafe.i18n.Messages;
 import org.duckdns.hjow.gitcafe.util.IoUtil;
 
 /**
@@ -18,14 +20,15 @@ import org.duckdns.hjow.gitcafe.util.IoUtil;
  * <ul>
  *   <li><code>{{이름}}</code> : 값을 HTML 이스케이프해서 넣는다. 사용자 입력 등 일반 값은 모두 이 방식을 쓴다.</li>
  *   <li><code>{{{이름}}}</code> : 값을 그대로 넣는다. 이미 완성된 HTML(다른 템플릿의 결과 등)을 넣을 때만 쓴다.</li>
+ *   <li><code>{{#문구키}}</code> : 화면 언어의 문구({@link Messages})를 HTML 이스케이프해서 넣는다. 화면에 보이는 고정 글자는 모두 이 방식으로 쓴다.</li>
  * </ul>
- * <p>이름에는 영문, 숫자, 언더바, 점을 쓸 수 있다. 값이 없는 자리는 빈 문자열로 채워진다.</p>
+ * <p>이름과 문구 키에는 영문, 숫자, 언더바, 점을 쓸 수 있다. 값이 없는 자리는 빈 문자열로 채워진다.</p>
  *
  * <p>사용법</p>
  * <pre>
  * Map&lt;String, String&gt; values = new HashMap&lt;String, String&gt;();
  * values.put("title", "제목");
- * String html = Template.load("error.html").render(values);
+ * String html = Template.load("error.html").render(values, Web.lang(request));
  * </pre>
  *
  * <p>한 번 읽은 템플릿은 메모리에 보관하므로, 파일을 고치면 프로그램을 다시 시작해야 반영된다.</p>
@@ -49,6 +52,9 @@ public final class Template {
 
     /** 조각 종류: 그대로 넣는 값. */
     private static final int RAW = 2;
+
+    /** 조각 종류: 화면 언어의 문구 (이스케이프해서 넣음). */
+    private static final int MESSAGE = 3;
 
     /** 템플릿을 해석한 결과. 고정 글자와 값 자리가 순서대로 들어 있다. */
     private final List<Part> parts;
@@ -87,10 +93,14 @@ public final class Template {
                 throw new IllegalStateException("템플릿 " + name + " 에 닫히지 않은 값 자리가 있습니다.");
             }
             String key = source.substring(start, close).trim();
+            boolean message = !raw && key.startsWith("#");
+            if (message) {
+                key = key.substring(1);
+            }
             if (!key.matches("[A-Za-z0-9_.]+")) {
                 throw new IllegalStateException("템플릿 " + name + " 의 값 이름이 올바르지 않습니다: " + key);
             }
-            parsed.add(new Part(raw ? RAW : ESCAPED, key));
+            parsed.add(new Part(message ? MESSAGE : raw ? RAW : ESCAPED, key));
             position = close + closer.length();
         }
         this.parts = parsed;
@@ -131,16 +141,31 @@ public final class Template {
     }
 
     /**
-     * 값 자리에 값을 채워 완성된 문자열을 만든다.
+     * 값 자리에 값을 채워 완성된 문자열을 만든다. 문구 자리는 기본 언어(한국어)로 채운다.
      *
      * @param values 값 이름 → 값. null 이면 모든 자리를 빈 문자열로 채운다.
      * @return 완성된 HTML 문자열
      */
     public String render(Map<String, String> values) {
+        return render(values, Lang.DEFAULT);
+    }
+
+    /**
+     * 값 자리에 값을, 문구 자리에 지정한 언어의 문구를 채워 완성된 문자열을 만든다.
+     *
+     * @param values 값 이름 → 값. null 이면 모든 자리를 빈 문자열로 채운다.
+     * @param lang   문구 자리({{#키}})에 쓸 언어
+     * @return 완성된 HTML 문자열
+     */
+    public String render(Map<String, String> values, Lang lang) {
         StringBuilder sb = new StringBuilder(literalLength + 256);
         for (Part part : parts) {
             if (part.type == LITERAL) {
                 sb.append(part.text);
+                continue;
+            }
+            if (part.type == MESSAGE) {
+                sb.append(Html.escape(Messages.get(lang, part.text)));
                 continue;
             }
             String value = values == null ? null : values.get(part.text);
@@ -157,10 +182,10 @@ public final class Template {
      */
     private static final class Part {
 
-        /** 조각 종류. ({@link #LITERAL}, {@link #ESCAPED}, {@link #RAW}) */
+        /** 조각 종류. ({@link #LITERAL}, {@link #ESCAPED}, {@link #RAW}, {@link #MESSAGE}) */
         private final int type;
 
-        /** 고정 글자이면 그 내용, 값 자리이면 값의 이름. */
+        /** 고정 글자이면 그 내용, 값 자리이면 값의 이름, 문구 자리이면 문구 키. */
         private final String text;
 
         /**

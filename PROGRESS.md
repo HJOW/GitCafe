@@ -108,6 +108,13 @@ git clone {서버}/git/{고유ID}.git
   정보수정 화면은 `$PSNativeCommandArgumentPassing` 값이 `Standard` 또는 `Windows` 이면 빈 문자열 `''` 을 직접 전달하고,
   Windows PowerShell 5.1 등 기존 방식에서는 `--%` 를 쓴다. 실제 clone / push 검증 결과는 6.1 절에 있다.
 
+## 1.6 추가 요구사항 (2026-11-30 사용자 요청, 단계 9 마무리 전에 구현)
+* **웹 UI 는 영어와 한국어를 모두 지원한다.**
+  * 언어는 사용자 계정 설정이 아니라 **브라우저의 언어 설정을 탐지**해 정한다.
+  * 상단 네비게이션 바 안의 **콤보박스로 언어를 바꿀 수 있고**, 바꾸면 **localStorage 에 저장**한다.
+* **저장소 전체 백업/복원 기능**을 만든다. 웹 UI 가 아니라 **별도의 sh, bat 스크립트**로 실행하며, 저장하거나 불러올 파일 경로를 입력받는다.
+* **런타임 검사 기준 변경**: "Java 21 런타임 구동 테스트" 는 **작업하는 PC 에 있는 최신 Java** 로 한다. (이 PC 는 Java 25. Java 21 이 설치되어 있지 않음)
+
 -------------------------------------------------------------
 
 # 2. 잠정 결정사항 (Claude 제안, 이의 없으면 이대로 진행)
@@ -431,6 +438,28 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * 관리 화면의 모든 변경과 게시글 등록/수정/삭제를 ADMIN 유형으로 남긴다. 사용자 ID 칸은 **작업한 사람**(관리자)이고, 대상은 메시지에 적는다.
   웹 화면 검사가 20가지 메시지 접두어(`사용자 생성:` ... `게시글 삭제:`)가 모두 기록되는지 확인한다.
 
+## 2.13 다국어(i18n) 설계 (1.6 절)
+* 서버가 화면을 한 언어로 그려 보낸다. 언어는 다음 순서로 정한다. (`LanguageFilter`)
+  1. `GCLANG` 쿠키 (`ko` 또는 `en`). 화면의 스크립트가 localStorage 의 값을 이 쿠키에 옮겨 둔다.
+  2. 요청의 `Accept-Language` 헤더 (브라우저의 언어 설정). q 값 순서로 보고 처음 나오는 ko/en 을 쓴다. 둘 다 없으면 영어.
+  3. 헤더도 없으면 한국어. (브라우저가 아닌 클라이언트, 테스트 스크립트)
+* 상단 바의 언어 선택 상자(`#gc-lang-select`)를 바꾸면 `gitcafe.lang` 이름으로 localStorage 에 저장하고, 같은 값을 쿠키에 넣은 뒤 다시 읽는다.
+  쿠키가 지워졌는데 localStorage 에 값이 있으면 쿠키를 다시 넣고 다시 읽는다.
+  POST 결과 화면에서 바꾸면 같은 주소를 GET 으로 열 수 없으므로 직전 화면(같은 서버의 Referer) 또는 처음 화면으로 간다.
+* 문구는 `src/main/resources/org/duckdns/hjow/gitcafe/i18n/` 의 `{영역}_{ko|en}.properties` (UTF-8)에 둔다. 키는 `영역.이름` 형식이다.
+  템플릿에서는 `{{#키}}` 로 쓴다. (HTML 이스케이프됨) 자리 값은 `{0}`, `{1}` 을 글자 그대로 바꾼다. (MessageFormat 의 따옴표 규칙을 쓰지 않음)
+* 번역 대상은 브라우저와 git 클라이언트에 보이는 모든 문구이다. **파일 로그, DB 로그, 콘솔 출력은 한국어 그대로 둔다.** (기록은 언어와 무관하게 한 가지로 남김)
+  HTTP 요청 자체를 해석하지 못한 저수준 오류(잘못된 요청 줄, 헤더 크기 초과 등)의 한 줄 응답도 그대로 둔다.
+
+## 2.14 백업/복원 설계 (1.6 절)
+* "저장소 전체" 는 **GitCafe 데이터 전체**로 해석한다. 저장소 파일만으로는 소유자와 권한을 되살릴 수 없기 때문이다.
+  * 담는 것: DB 전체(H2 `SCRIPT` 의 SQL), 모든 bare 저장소(`repos/`), `gitcafe.properties`
+  * 담지 않는 것: 파일 로그(`logs/`), 휴지통(`trash/`), `jgit.config` (PC 마다 다른 측정값)
+* 실행: 실행 jar 안의 `org.duckdns.hjow.gitcafe.tools.BackupTool` 을 스크립트가 부른다. 경로를 인자로 주지 않으면 도구가 물어본다.
+  스크립트는 `mvn package` 때 `target/` 에 jar 와 함께 복사된다. (`gitcafe-backup.sh/.bat`, `gitcafe-restore.sh/.bat`)
+* **GitCafe 를 종료한 상태에서만** 실행한다. (H2 파일 DB 는 한 프로세스만 열 수 있다. 실행 중이면 안내하고 끝낸다)
+* 복원은 확인을 받은 뒤, 지금 데이터(DB, 저장소, 설정 파일)를 `~/.gitcafe/before-restore-{일시}/` 로 옮겨 두고 백업 내용으로 바꾼다.
+
 -------------------------------------------------------------
 
 # 3. 미결정 사항 (사용자 확인 필요)
@@ -615,6 +644,14 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] 로그 조회: 유형/기간/키워드 필터, 페이징, 상세 보기
 - [x] ADMIN 로그 기록
 
+## 단계 8-A. 추가 요구사항 (1.6 절, 2026-11-30)
+- [x] 다국어 기반: 언어 판정 필터, 문구 묶음, 템플릿 `{{#키}}`, 상단 바 언어 선택(localStorage 저장)
+  * `i18n` 패키지(`Lang`, `Msg`, `Messages`), `LanguageFilter`(필터 맨 앞), `Web.lang/t/label/reloadUrl`, `HttpException.localized`,
+    `Validators`/`RepoPermissions`/`RepoException` 은 `Msg` 를 돌려준다. 공통(상단 바, 오류 화면, 쪽 이동, 입력 검증), 처음 화면, 게시판은 번역을 마쳤다.
+  * 검사: 단위(언어 판정 4, 자리 값, 없는 키, 두 언어 키 목록 일치, 영어 묶음에 한글 없음), 웹 `stage_i18n()`
+- [ ] 화면 문구 영어/한국어 전환 (모든 화면, 오류 화면, git 응답 문구)
+- [ ] 백업/복원 도구와 sh, bat 스크립트
+
 ## 단계 9. 마무리 / 검증
 - [x] 모든 클래스, 필드, 상수, 생성자, 메소드의 한국어 javadoc 점검
   * `javadoc -private -Xdoclint:all` 경고 0건 (테스트 코드 포함). 주석 1,445개 중 한글이 없던 1개(`GitSetupGuide.Shell.BASH`)를 고쳤다.
@@ -623,7 +660,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] Java 8 런타임 구동 테스트 (`C:\Program Files\Java\jdk1.8.0_202` 등)
   * JDK 8 로 `mvn package` 빌드 성공. Java 8 에서 단위 63개, 웹 521개, 기반/HTTP 통합 검사(60초 본문 대기 포함) 모두 통과.
   * 실행 jar 검사(`run-jar-test.sh`, 새로 추가)로 `java -jar` 기동, 초기설정, git clone/push, 재기동 후 데이터 유지까지 통과.
-- [ ] Java 21 런타임 구동 테스트
+- [ ] 최신 Java 런타임 구동 테스트 (1.6 절: 작업 PC 의 최신 Java. 이 PC 는 Java 25. 원래 항목은 "Java 21 런타임 구동 테스트")
 - [x] `~/.gitcafe` 삭제 후 재기동 시 초기설정 화면이 나오는지 확인
   * `run-jar-test.sh` 4번 단계: 데이터가 있는 `.gitcafe` 를 통째로 지우고 다시 띄우면 모든 화면이 `/setup` 으로 가고 git 주소는 503, 저장소 디렉토리는 비어 있다.
     (시험 포트를 쓰려고 `gitcafe.properties` 하나만 다시 만든다)
@@ -830,6 +867,10 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   ```
   javadoc -quiet -private -Xdoclint:all -encoding UTF-8 --release 8 -cp target/gitcafe.jar -d target/it-work/javadoc $(find src/main/java src/test/java -name "*.java")
   ```
+* **빌드 출력 충돌**: VS Code(Eclipse) Java 확장이 `target/classes`, `target/test-classes` 에 따로 컴파일한다. 소스를 고친 뒤 Maven 이
+  "이미 최신" 으로 보고 컴파일을 건너뛰면 IDE 가 만든(오류가 든) 클래스가 jar 에 들어갈 수 있다. 빌드 전에 두 폴더를 지우거나 `mvn clean package` 를 쓴다.
+* **화면 문구 (2.13 절)**: 화면에 보이는 글자는 코드에 쓰지 않고 `i18n/{영역}_{ko|en}.properties` 에 키로 넣는다. 두 언어 파일의 키가 같아야 한다.
+  (단위 검사가 확인한다) 로그 문구는 한국어로 코드에 둔다.
 * **콘솔 로그**: JDK 기본 `ConsoleHandler` 를 쓰지 않는다. Java 18 이상에서 Windows 콘솔의 한글이 깨진다. `LogSetup` 이 등록하는 `ConsoleLogHandler` 를 쓴다.
 * **템플릿은 한 번 읽으면 메모리에 보관한다.** HTML 이나 CSS 를 고치면 다시 빌드하고 재시작해야 반영된다.
 * **DB 연결은 반드시 try-with-resources 로 닫는다.** 연결 풀은 최대 30개이고, 반납하지 않으면 10초 대기 후 예외가 난다.

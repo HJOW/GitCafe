@@ -177,6 +177,7 @@ public final class WebApplication {
      * 모든 요청에 공통으로 적용할 필터를 실행 순서대로 등록한다.
      *
      * <ol>
+     *   <li>{@link LanguageFilter}: 화면 언어를 정한다. (쿠키, 브라우저 언어 설정)</li>
      *   <li>{@link SetupFilter}: 초기설정 전이면 초기설정 화면으로 보낸다.</li>
      *   <li>{@link GitAuthFilter}: Git 경로에서 Basic 인증에 쓰는 사용자 ID 와 토큰을 확인한다.</li>
      *   <li>{@link SessionFilter}: 세션 쿠키로 로그인 사용자를 찾는다.</li>
@@ -188,6 +189,7 @@ public final class WebApplication {
      * @param filters 필터를 추가할 목록
      */
     private void registerFilters(List<HttpFilter> filters) {
+        filters.add(new LanguageFilter());
         filters.add(new SetupFilter(context.getInitialSetup()));
         filters.add(new GitAuthFilter(context));
         filters.add(new SessionFilter(context));

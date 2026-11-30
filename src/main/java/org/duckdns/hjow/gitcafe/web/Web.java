@@ -8,6 +8,9 @@ import org.duckdns.hjow.gitcafe.http.HttpException;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpStatus;
 import org.duckdns.hjow.gitcafe.http.UrlCodec;
+import org.duckdns.hjow.gitcafe.i18n.Lang;
+import org.duckdns.hjow.gitcafe.i18n.Messages;
+import org.duckdns.hjow.gitcafe.i18n.Msg;
 
 /**
  * 화면 핸들러가 공통으로 쓰는 요청 관련 도우미 메소드 모음.
@@ -30,6 +33,9 @@ public final class Web {
 
     /** 이 요청에서 쓰는 CSRF 토큰(문자열)을 담는 요청 속성 이름. */
     public static final String ATTR_CSRF = "gitcafe.csrf";
+
+    /** 이 요청의 화면 언어({@link Lang})를 담는 요청 속성 이름. {@link LanguageFilter} 가 담는다. */
+    public static final String ATTR_LANG = "gitcafe.lang";
 
     /** 폼에서 CSRF 토큰을 보내는 숨은 입력칸의 이름. */
     public static final String CSRF_FIELD = "_csrf";
@@ -63,7 +69,7 @@ public final class Web {
     public static User requireUser(HttpRequest request) {
         User user = user(request);
         if (user == null) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "로그인이 필요합니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "common.error.loginRequired");
         }
         return user;
     }
@@ -78,9 +84,85 @@ public final class Web {
     public static User requireMaster(HttpRequest request) {
         User user = requireUser(request);
         if (!user.isMaster()) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "관리자만 사용할 수 있습니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "common.error.masterOnly");
         }
         return user;
+    }
+
+    /**
+     * 이 요청의 화면 언어를 반환한다.
+     *
+     * @param request 요청
+     * @return 화면 언어. 필터를 거치지 않은 요청이면 기본 언어.
+     */
+    public static Lang lang(HttpRequest request) {
+        Object lang = request.getAttribute(ATTR_LANG);
+        return lang instanceof Lang ? (Lang) lang : Lang.DEFAULT;
+    }
+
+    /**
+     * 화면 문구를 이 요청의 언어로 찾는다. 사용법: {@code Web.t(request, "board.notFound")}
+     *
+     * @param request 요청
+     * @param key     문구 키
+     * @param args    문구의 {0}, {1} ... 자리에 넣을 값
+     * @return 문구 (HTML 이스케이프 전)
+     */
+    public static String t(HttpRequest request, String key, Object... args) {
+        return Messages.get(lang(request), key, args);
+    }
+
+    /**
+     * 안내 문구 객체를 이 요청의 언어로 바꾼다. 입력 검증 결과처럼 null 일 수 있는 값에 쓴다.
+     *
+     * @param request 요청
+     * @param msg     안내 문구. null 일 수 있다.
+     * @return 문구. msg 가 null 이면 null.
+     */
+    public static String t(HttpRequest request, Msg msg) {
+        return Messages.get(lang(request), msg);
+    }
+
+    /**
+     * 열거형 값(권한 종류, 역할, 로그 유형 등)의 화면 이름을 이 요청의 언어로 찾는다.
+     * 문구 키는 "label.{열거형 이름}.{값 이름}" 이다. (예: label.PermType.READ)
+     *
+     * @param request 요청
+     * @param value   열거형 값
+     * @return 화면 이름
+     */
+    public static String label(HttpRequest request, Enum<?> value) {
+        return t(request, "label." + value.getDeclaringClass().getSimpleName() + "." + value.name());
+    }
+
+    /**
+     * 언어를 바꾼 뒤 다시 열 주소를 만든다. GET 요청이면 지금 주소, 그 밖(POST 결과 화면)이면
+     * 같은 서버의 직전 화면(Referer) 주소, 그것도 없으면 처음 화면이다.
+     *
+     * @param request 요청
+     * @return 이 서버 안의 주소 ("/" 로 시작)
+     */
+    public static String reloadUrl(HttpRequest request) {
+        String method = request.getMethod();
+        if ("GET".equals(method) || "HEAD".equals(method)) {
+            return currentLocation(request);
+        }
+        String referer = request.getHeader("Referer");
+        String host = request.getHost();
+        if (referer != null && host != null && !host.isEmpty()) {
+            String prefix = "http://" + host;
+            if (referer.startsWith(prefix + "/")) {
+                String path = referer.substring(prefix.length());
+                int hash = path.indexOf('#');
+                if (hash >= 0) {
+                    path = path.substring(0, hash);
+                }
+                if (isSafeLocalPath(path)) {
+                    return path;
+                }
+            }
+        }
+        return "/";
     }
 
     /**

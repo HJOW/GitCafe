@@ -65,19 +65,19 @@ public final class RepoCreateHandler {
         String repoId = Validators.trim(Web.form(request, "repoId"));
         String name = Validators.trim(Web.form(request, "name"));
         String description = Validators.normalizeNewlines(Web.form(request, "description"));
-        String error = Validators.checkRepoId(repoId);
+        String error = Web.t(request, Validators.checkRepoId(repoId));
         if (error == null) {
-            error = Validators.checkRepoName(name);
+            error = Web.t(request, Validators.checkRepoName(name));
         }
         if (error == null) {
-            error = Validators.checkRepoDescription(description);
+            error = Web.t(request, Validators.checkRepoDescription(description));
         }
         RepoInfo repo = null;
         if (error == null) {
             try {
                 repo = context.getRepoService().create(user, repoId, name, description);
             } catch (RepoException e) {
-                error = e.getMessage();
+                error = Web.t(request, e.getMsg());
             }
         }
         if (error != null) {

@@ -10,18 +10,19 @@ import org.duckdns.hjow.gitcafe.db.RepoInfo;
 import org.duckdns.hjow.gitcafe.db.RepoPermDao;
 import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.db.UserDao;
+import org.duckdns.hjow.gitcafe.i18n.Msg;
 
 /**
  * 저장소 권한 부여와 소유자 변경 규칙을 모은 클래스. 저장소 설정 화면(소유자)과 관리 &gt; 저장소 관리 화면(마스터)이 함께 쓴다.
  *
- * <p>각 메소드는 규칙에 맞지 않으면 화면에 그대로 보여줄 한글 안내 문구를 반환하고, 처리했으면 null 을 반환한다.
+ * <p>각 메소드는 규칙에 맞지 않으면 안내 문구({@link Msg})를 반환하고, 처리했으면 null 을 반환한다.
  * 넘겨받은 연결을 쓰며 커밋하지 않는다. 여러 변경을 한 번에 하는 {@link #changeOwner} 는
  * {@link Database#inTransaction} 안에서 호출한다.</p>
  */
 public final class RepoPermissions {
 
-    /** 이미 목록에 있는 사용자를 추가하려 할 때의 안내 문구. */
-    private static final String ALREADY_LISTED = "이미 목록에 있는 사용자입니다. 목록에서 권한 종류를 바꿔 주세요.";
+    /** 이미 목록에 있는 사용자를 추가하려 할 때의 안내 문구 키. */
+    private static final String ALREADY_LISTED = "repo.perm.alreadyListed";
 
     /**
      * 인스턴스를 만들지 않는 유틸리티 클래스이다.
@@ -40,25 +41,25 @@ public final class RepoPermissions {
      * @return 거부한 경우 안내 문구, 권한을 주었으면 null
      * @throws SQLException DB 작업에 실패한 경우
      */
-    public static String grant(Connection conn, RepoInfo repo, String userId, PermType type) throws SQLException {
+    public static Msg grant(Connection conn, RepoInfo repo, String userId, PermType type) throws SQLException {
         User target = UserDao.findByUserId(conn, userId);
         if (target == null) {
-            return "ID 가 " + userId + " 인 사용자가 없습니다.";
+            return Msg.of("repo.perm.noSuchUser", userId);
         }
         if (target.getUserNo() == repo.getOwnerNo()) {
-            return "소유자는 이미 모든 권한이 있습니다.";
+            return Msg.of("repo.perm.ownerHasAll");
         }
         if (target.isMaster()) {
-            return "마스터 관리자는 이미 모든 저장소에 접근할 수 있습니다.";
+            return Msg.of("repo.perm.masterHasAll");
         }
         if (RepoPermDao.find(conn, repo.getRepoNo(), target.getUserNo()) != null) {
-            return ALREADY_LISTED;
+            return Msg.of(ALREADY_LISTED);
         }
         try {
             RepoPermDao.insert(conn, repo.getRepoNo(), target.getUserNo(), type);
         } catch (SQLException e) {
             if (Database.isUniqueViolation(e)) {
-                return ALREADY_LISTED;
+                return Msg.of(ALREADY_LISTED);
             }
             throw e;
         }
@@ -75,20 +76,20 @@ public final class RepoPermissions {
      * @return 거부한 경우 안내 문구, 바꿨으면 null
      * @throws SQLException DB 작업에 실패한 경우
      */
-    public static String changeOwner(Connection conn, RepoInfo repo, String userId) throws SQLException {
+    public static Msg changeOwner(Connection conn, RepoInfo repo, String userId) throws SQLException {
         if (userId == null || userId.isEmpty()) {
-            return "새 소유자의 ID 를 입력해 주세요.";
+            return Msg.of("repo.owner.idRequired");
         }
         User target = UserDao.findByUserId(conn, userId);
         if (target == null) {
-            return "ID 가 " + userId + " 인 사용자가 없습니다.";
+            return Msg.of("repo.perm.noSuchUser", userId);
         }
         if (target.getUserNo() == repo.getOwnerNo()) {
-            return "이미 이 저장소의 소유자입니다.";
+            return Msg.of("repo.owner.alreadyOwner");
         }
         RepoPermDao.delete(conn, repo.getRepoNo(), target.getUserNo());
         if (!RepoDao.updateOwner(conn, repo.getRepoNo(), target.getUserNo())) {
-            return "저장소를 찾을 수 없습니다. 화면을 새로 고쳐 주세요.";
+            return Msg.of("repo.owner.repoGone");
         }
         return null;
     }

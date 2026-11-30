@@ -83,9 +83,9 @@ public final class ProfileHandler {
         String emailInput = Validators.trim(Web.form(request, "email"));
         // 마스터 관리자만 이메일을 비워 둘 수 있다.
         final String email = emailInput.isEmpty() && user.isMaster() ? null : emailInput;
-        String error = user.isMaster() ? null : Validators.checkNickname(nickname, false);
+        String error = user.isMaster() ? null : Web.t(request, Validators.checkNickname(nickname, false));
         if (error == null && email != null) {
-            error = Validators.checkEmail(email);
+            error = Web.t(request, Validators.checkEmail(email));
         }
         Database db = context.getDatabase();
         if (error == null) {
@@ -143,7 +143,7 @@ public final class ProfileHandler {
             context.getDbLogger().warn(LogType.AUTH, user.getUserId(), ip, "비밀번호 변경 실패: 현재 비밀번호가 틀렸습니다.");
             error = "현재 비밀번호가 올바르지 않습니다.";
         } else {
-            error = Validators.checkPassword(newPassword);
+            error = Web.t(request, Validators.checkPassword(newPassword));
             if (error == null && !newPassword.equals(confirm)) {
                 error = "새 비밀번호 확인이 일치하지 않습니다.";
             }

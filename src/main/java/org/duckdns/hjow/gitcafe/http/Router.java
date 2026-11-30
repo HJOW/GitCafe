@@ -118,10 +118,10 @@ public final class Router implements HttpHandler {
                     }
                     allow.append(name);
                 }
-                throw new HttpException(HttpStatus.METHOD_NOT_ALLOWED, "이 주소에서 지원하지 않는 요청 방식입니다.")
+                throw HttpException.localized(HttpStatus.METHOD_NOT_ALLOWED, "common.error.methodNotAllowed")
                         .header("Allow", allow.toString());
             }
-            throw new HttpException(HttpStatus.NOT_FOUND, "페이지를 찾을 수 없습니다.");
+            throw HttpException.localized(HttpStatus.NOT_FOUND, "common.error.pageNotFound");
         }
         request.setPathVariables(bestVariables);
         best.handler.handle(request, response);

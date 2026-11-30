@@ -90,7 +90,7 @@ public final class AdminBoardHandler {
         String sortText = Web.form(request, "sortOrder");
         final Integer sortOrder = Validators.parseBoardSortOrder(sortText);
         final boolean adminOnly = "1".equals(Web.form(request, "adminOnly"));
-        String error = Validators.checkBoardName(name);
+        String error = Web.t(request, Validators.checkBoardName(name));
         if (error == null && sortOrder == null) {
             error = BAD_SORT_ORDER;
         }
@@ -119,7 +119,7 @@ public final class AdminBoardHandler {
         final String name = Validators.trim(Web.form(request, "name"));
         final Integer sortOrder = Validators.parseBoardSortOrder(Web.form(request, "sortOrder"));
         final boolean adminOnly = "1".equals(Web.form(request, "adminOnly"));
-        String error = Validators.checkBoardName(name);
+        String error = Web.t(request, Validators.checkBoardName(name));
         if (error == null && sortOrder == null) {
             error = BAD_SORT_ORDER;
         }

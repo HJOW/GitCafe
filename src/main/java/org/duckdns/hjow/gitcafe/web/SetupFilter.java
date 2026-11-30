@@ -51,7 +51,7 @@ public final class SetupFilter implements HttpFilter {
             return;
         }
         if (path.startsWith("/git/")) {
-            throw new HttpException(HttpStatus.SERVICE_UNAVAILABLE, "GitCafe 초기설정이 아직 끝나지 않았습니다.");
+            throw HttpException.localized(HttpStatus.SERVICE_UNAVAILABLE, "common.error.setupPending");
         }
         response.redirect(SETUP_PATH);
     }

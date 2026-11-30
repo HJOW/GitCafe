@@ -54,10 +54,12 @@ class Client:
         self.source_ip = source_ip
         self.cookies = {}
         self.csrf = None
+        self.headers = {}
 
     def request(self, method, path, form=None):
         conn = http.client.HTTPConnection('127.0.0.1', PORT, timeout=15, source_address=(self.source_ip, 0))
         headers = {'Host': '127.0.0.1:%d' % PORT}
+        headers.update(self.headers)
         if self.cookies:
             headers['Cookie'] = '; '.join('%s=%s' % kv for kv in self.cookies.items())
         body = None
@@ -1707,6 +1709,103 @@ def stage8_logs():
 
 
 # =============================================================================================
+HANGUL = re.compile('[가-힣]+')
+
+
+def data_words():
+    """DB 에 들어 있는 사용자 데이터(닉네임, 저장소 이름과 설명, 게시판 이름, 게시글 제목)를 모은다. 한글 검사에서 뺀다."""
+    words = set()
+    for sql in ["SELECT NICKNAME FROM GC_USER", "SELECT NAME FROM GC_REPO", "SELECT DESCRIPTION FROM GC_REPO",
+                "SELECT NAME FROM GC_BOARD", "SELECT TITLE FROM GC_POST", "SELECT CONTENT FROM GC_POST"]:
+        for line in q(sql).split('\n'):
+            for word in HANGUL.findall(line):
+                words.add(word)
+    words.add('한국어')
+    return words
+
+
+def hangul_left(body, allowed):
+    """화면에 남은 한글 중 사용자 데이터가 아닌 것을 돌려준다."""
+    found = set(HANGUL.findall(html.unescape(body))) - allowed
+    return sorted(found)
+
+
+def english_client(user_id=None, password=None):
+    c = Client() if user_id is None else logged_in_client(user_id, password)
+    c.cookies['GCLANG'] = 'en'
+    return c
+
+
+def stage_i18n():
+    print('== 다국어: 언어 판정, 언어 선택, 영어 화면')
+    c = Client()
+    c.headers['Accept-Language'] = 'en-US,en;q=0.9,ko;q=0.8'
+    r = c.get('/login')
+    check('Accept-Language 가 영어이면 영어 화면', r.status == 200 and '<html lang="en"' in r.body
+          and r.header('Content-Language') == 'en', r.header('Content-Language'))
+    check('언어 선택 상자: 두 언어, 지금 언어 선택됨', '<select id="gc-lang-select" aria-label="Language"' in r.body
+          and '<option value="ko">한국어</option><option value="en" selected>English</option>' in r.body)
+    check('GET 화면의 다시 열 주소는 지금 주소', 'data-reload-url="/login"' in r.body)
+    r = Client().get('/login')
+    check('언어 정보가 없으면 한국어', '<html lang="ko"' in r.body and r.header('Content-Language') == 'ko'
+          and '<option value="ko" selected>한국어</option>' in r.body)
+    c = Client()
+    c.headers['Accept-Language'] = 'ko-KR,ko;q=0.9'
+    c.cookies['GCLANG'] = 'en'
+    check('쿠키가 Accept-Language 보다 먼저', '<html lang="en"' in c.get('/login').body)
+    c.cookies['GCLANG'] = 'xx'
+    check('알 수 없는 쿠키 값은 무시', '<html lang="ko"' in c.get('/login').body)
+    c = Client()
+    c.headers['Accept-Language'] = 'ja-JP,fr;q=0.8'
+    check('지원하지 않는 언어만 있으면 영어', '<html lang="en"' in c.get('/login').body)
+    r = Client().get('/static/js/gitcafe.js')
+    check('언어 전환 스크립트: localStorage 저장과 쿠키', r.status == 200 and "localStorage.setItem(LANG_STORAGE_KEY" in r.body
+          and "LANG_STORAGE_KEY = 'gitcafe.lang'" in r.body and "LANG_COOKIE = 'GCLANG'" in r.body)
+
+    allowed = data_words()
+    m = english_client(MASTER_ID, MASTER_PW)
+    r = m.get('/')
+    check('영어: 상단 바 메뉴', all(x in r.body for x in ['<summary>Repositories</summary>', '>New repository</a>',
+          '<summary>Community</summary>', '>Profile</a>', '<summary>Administration</summary>', '>Log out</button>',
+          '<a href="/admin/users">Users</a>', 'aria-label="Main menu"']), '')
+    check('영어: 처음 화면에 데이터 외 한글 없음', not hangul_left(r.body, allowed), hangul_left(r.body, allowed))
+    free_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = FALSE ORDER BY BOARD_NO")
+    r = m.get('/board/%s' % free_no)
+    check('영어: 게시판 목록', r.status == 200 and '>New post</a>' in r.body and not hangul_left(r.body, allowed),
+          hangul_left(r.body, allowed))
+    r = m.get('/board/%s/new' % free_no)
+    check('영어: 글쓰기 화면', r.status == 200 and '>Cancel</a>' in r.body and 'You can use Markdown' in r.body
+          and not hangul_left(r.body, allowed), hangul_left(r.body, allowed))
+    m.headers['Referer'] = 'http://127.0.0.1:%d/board/%s/new' % (PORT, free_no)
+    r = m.post('/board/%s/new' % free_no, {'title': '', 'content': 'x'})
+    check('영어: 입력 검증 문구, POST 화면의 다시 열 주소는 직전 화면', r.status == 200
+          and 'Enter a title of 1 to 255 characters.' in r.body
+          and ('data-reload-url="/board/%s/new"' % free_no) in r.body, r.status)
+    m.headers['Referer'] = 'http://evil.example/board/1'
+    r = m.post('/board/%s/new' % free_no, {'title': '', 'content': 'x'})
+    check('다른 서버의 Referer 는 다시 열 주소로 쓰지 않음', 'data-reload-url="/"' in r.body)
+    del m.headers['Referer']
+    m.post('/board/%s/new' % free_no, {'title': 'english post', 'content': 'body'})
+    post_no = q1("SELECT MAX(POST_NO) FROM GC_POST")
+    r = m.get('/board/%s/%s' % (free_no, post_no))
+    check('영어: 글 화면과 안내', r.status == 200 and 'The post was published.' in r.body and '>Back to list</a>' in r.body
+          and 'Delete this post? This cannot be undone.' in r.body and not hangul_left(r.body, allowed),
+          hangul_left(r.body, allowed))
+    update("DELETE FROM GC_POST WHERE POST_NO = %s" % post_no)
+    r = m.get('/board/999999')
+    check('영어: 오류 화면 (문구 키)', r.status == 404 and 'The board could not be found.' in r.body and '>Not found</h1>' in r.body
+          and 'Go to the home page' in r.body and not hangul_left(r.body, allowed), hangul_left(r.body, allowed))
+    r = m.get('/no/such/page')
+    check('영어: 라우터의 404', r.status == 404 and 'The page could not be found.' in r.body)
+    r = m.post('/board/%s/new' % free_no, {'title': 't', 'content': 'c', '_csrf': 'x' * 64})
+    check('영어: CSRF 오류 화면', r.status == 403 and 'The security check failed' in r.body)
+    u = english_client('board_a', 'board-a-pass')
+    r = u.get('/admin/users')
+    check('영어: 관리 메뉴 403', r.status == 403 and 'This menu is for the administrator only.' in r.body)
+    check('찾지 못한 문구 키 없음', probe('/__probe/missing-keys') == '', probe('/__probe/missing-keys'))
+
+
+# =============================================================================================
 def final_checks():
     print('== 마무리 검사')
     check('ERROR 로그 없음', log_count('%', 'ERROR') == 0, q("SELECT MESSAGE FROM GC_LOG WHERE LOG_TYPE='ERROR'"))
@@ -1723,6 +1822,7 @@ try:
     stage8_boards()
     stage8_settings()
     stage8_logs()
+    stage_i18n()
     final_checks()
 except Exception as e:
     import traceback

@@ -13,6 +13,7 @@ import org.duckdns.hjow.gitcafe.db.RepoDao;
 import org.duckdns.hjow.gitcafe.db.RepoInfo;
 import org.duckdns.hjow.gitcafe.db.User;
 import org.duckdns.hjow.gitcafe.git.RepoStorage;
+import org.duckdns.hjow.gitcafe.i18n.Msg;
 
 /**
  * 저장소의 DB 행과 bare 저장소 디렉토리를 함께 만들고 지우는 클래스. 둘 중 하나만 남지 않도록 실패하면 정리한다.
@@ -61,11 +62,11 @@ public final class RepoService {
     public RepoInfo create(User owner, final String repoId, String name, String description)
             throws RepoException, SQLException, IOException {
         if (database.execute(conn -> RepoDao.findByRepoId(conn, repoId)) != null) {
-            throw new RepoException("이미 사용 중인 고유ID 입니다. (대소문자만 다른 고유ID 도 쓸 수 없습니다)");
+            throw new RepoException(Msg.of("repo.error.idTaken"));
         }
         if (storage.exists(repoId)) {
             LOG.warning("DB 에 없는 저장소 디렉토리가 남아 있어 저장소를 만들지 않았습니다: " + storage.directoryOf(repoId));
-            throw new RepoException("같은 고유ID 의 저장소 파일이 남아 있어 만들 수 없습니다. 다른 고유ID 를 쓰거나 관리자에게 문의해 주세요.");
+            throw new RepoException(Msg.of("repo.error.leftoverDir"));
         }
         try (Connection conn = database.getConnection()) {
             conn.setAutoCommit(false);
@@ -79,7 +80,7 @@ public final class RepoService {
                 committed = true;
             } catch (SQLException e) {
                 if (Database.isUniqueViolation(e)) {
-                    throw new RepoException("이미 사용 중인 고유ID 입니다. (대소문자만 다른 고유ID 도 쓸 수 없습니다)");
+                    throw new RepoException(Msg.of("repo.error.idTaken"));
                 }
                 throw e;
             } finally {
@@ -109,7 +110,7 @@ public final class RepoService {
     public void delete(final RepoInfo repo) throws RepoException, SQLException {
         Lock lock = storage.lockFor(repo.getRepoId()).writeLock();
         if (!lock.tryLock()) {
-            throw new RepoException("저장소 파일을 사용 중이라 지금은 삭제할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+            throw new RepoException(Msg.of("repo.error.busy"));
         }
         try {
             RepoInfo current = database.execute(conn -> RepoDao.findByRepoId(conn, repo.getRepoId()));
@@ -134,7 +135,7 @@ public final class RepoService {
             trashed = storage.moveToTrash(repo.getRepoId());
         } catch (IOException e) {
             LOG.log(Level.WARNING, "저장소 디렉토리를 옮기지 못해 삭제하지 않았습니다: " + repo.getRepoId(), e);
-            throw new RepoException("저장소 파일을 사용 중이라 지금은 삭제할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+            throw new RepoException(Msg.of("repo.error.busy"));
         }
         if (trashed == null) {
             LOG.warning("저장소 디렉토리가 없어 DB 행만 지웁니다: " + repo.getRepoId());

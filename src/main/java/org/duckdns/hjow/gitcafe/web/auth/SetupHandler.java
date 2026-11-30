@@ -76,9 +76,9 @@ public final class SetupHandler {
         String userId = Validators.trim(Web.form(request, "userId"));
         String password = Web.form(request, "password");
         String confirm = Web.form(request, "passwordConfirm");
-        String error = Validators.checkUserId(userId);
+        String error = Web.t(request, Validators.checkUserId(userId));
         if (error == null) {
-            error = Validators.checkPassword(password);
+            error = Web.t(request, Validators.checkPassword(password));
         }
         if (error == null && !password.equals(confirm)) {
             error = "비밀번호 확인이 일치하지 않습니다.";

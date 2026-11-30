@@ -6,6 +6,9 @@ package org.duckdns.hjow.gitcafe.http;
  * <p>요청 파싱 단계나 핸들러에서 던지면 상위 처리기가 해당 상태 코드의 오류 응답을 만든다.
  * 예: {@code throw new HttpException(HttpStatus.NOT_FOUND, "저장소를 찾을 수 없습니다.");}</p>
  *
+ * <p>화면 언어에 맞춰 바꿔 보여줄 문구는 {@link #localized(int, String, Object...)} 로 문구 키를 넘긴다.
+ * 예: {@code throw HttpException.localized(HttpStatus.NOT_FOUND, "repo.notFound");} 오류 화면이 요청의 언어로 바꾼다.</p>
+ *
  * <p>메시지는 사용자 화면에 그대로 보일 수 있으므로 내부 정보(경로, SQL, 토큰 등)를 넣지 않는다.
  * 응답에 함께 넣을 헤더가 있으면 {@link #header(String, String)} 로 추가한다. (예: 405 의 Allow)</p>
  */
@@ -19,6 +22,12 @@ public class HttpException extends RuntimeException {
 
     /** 오류 응답에 함께 넣을 헤더. */
     private final transient HttpHeaders headers = new HttpHeaders();
+
+    /** 화면 언어로 바꿀 문구 키. 메시지를 그대로 보여줄 예외이면 null. */
+    private String messageKey;
+
+    /** 문구 키의 {0}, {1} ... 자리에 넣을 값. */
+    private transient Object[] messageArgs = new Object[0];
 
     /**
      * 상태 코드와 사용자에게 보여줄 메시지로 예외를 만든다.
@@ -41,6 +50,39 @@ public class HttpException extends RuntimeException {
     public HttpException(int status, String message, Throwable cause) {
         super(message, cause);
         this.status = status;
+    }
+
+    /**
+     * 화면 언어에 맞춰 바꿔 보여줄 문구 키로 예외를 만든다. 예외 메시지(로그용)는 문구 키이다.
+     *
+     * @param status 응답할 HTTP 상태 코드
+     * @param key    문구 키 (예: "repo.notFound")
+     * @param args   문구의 {0}, {1} ... 자리에 넣을 값
+     * @return 예외
+     */
+    public static HttpException localized(int status, String key, Object... args) {
+        HttpException e = new HttpException(status, key);
+        e.messageKey = key;
+        e.messageArgs = args == null ? new Object[0] : args.clone();
+        return e;
+    }
+
+    /**
+     * 화면 언어로 바꿀 문구 키를 반환한다.
+     *
+     * @return 문구 키. 메시지를 그대로 보여줄 예외이면 null.
+     */
+    public String getMessageKey() {
+        return messageKey;
+    }
+
+    /**
+     * 문구 키의 자리 값을 반환한다.
+     *
+     * @return 자리 값의 복사본
+     */
+    public Object[] getMessageArgs() {
+        return messageArgs == null ? new Object[0] : messageArgs.clone();
     }
 
     /**

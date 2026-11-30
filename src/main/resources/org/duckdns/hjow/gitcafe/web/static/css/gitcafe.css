@@ -968,3 +968,28 @@ h3 {
   justify-content: space-between;
   margin-top: 0.6rem;
 }
+
+/* 언어 선택 (상단 바 오른쪽) */
+.gc-lang {
+  margin-left: auto;
+}
+
+.gc-userbox + .gc-lang {
+  margin-left: 0;
+}
+
+.gc-lang select {
+  padding: 0.2rem 0.4rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gc-header-text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.gc-lang option {
+  color: #1f2328;
+  background: #ffffff;
+}

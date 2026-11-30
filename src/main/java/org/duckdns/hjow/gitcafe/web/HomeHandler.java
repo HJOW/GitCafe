@@ -64,9 +64,10 @@ public final class HomeHandler implements HttpHandler {
                     "postNo", String.valueOf(notice.getPostNo()),
                     "title", notice.getTitle(),
                     "body", Markdown.renderPost(notice.getContent()),
-                    "author", notice.getAuthorDisplayName(),
-                    "date", Dates.format(notice.getCreatedAt())));
+                    "author", notice.getAuthorNickname() == null ? Web.t(request, "common.deletedUser")
+                            : notice.getAuthorNickname(),
+                    "date", Dates.format(notice.getCreatedAt())), Web.lang(request));
         }
-        response.sendHtml(layout.page(request, "홈", content));
+        response.sendHtml(layout.page(request, Web.t(request, "common.home.title"), content));
     }
 }

@@ -14,6 +14,7 @@ import org.duckdns.hjow.gitcafe.http.HttpException;
 import org.duckdns.hjow.gitcafe.http.HttpRequest;
 import org.duckdns.hjow.gitcafe.http.HttpResponse;
 import org.duckdns.hjow.gitcafe.http.HttpStatus;
+import org.duckdns.hjow.gitcafe.i18n.Msg;
 import org.duckdns.hjow.gitcafe.log.LogType;
 import org.duckdns.hjow.gitcafe.util.Dates;
 import org.duckdns.hjow.gitcafe.util.Validators;
@@ -64,11 +65,11 @@ public final class BoardHandler {
     /** 주소의 번호 조각으로 받아들이는 형식. (0 으로 시작하지 않는 18자리 이하 숫자) */
     private static final String NUMBER_PATTERN = "[1-9][0-9]{0,17}";
 
-    /** 게시판을 찾을 수 없을 때의 안내 문구. */
-    private static final String BOARD_NOT_FOUND = "게시판을 찾을 수 없습니다.";
+    /** 게시판을 찾을 수 없을 때의 안내 문구 키. */
+    private static final String BOARD_NOT_FOUND = "board.error.boardNotFound";
 
-    /** 게시글을 찾을 수 없을 때의 안내 문구. */
-    private static final String POST_NOT_FOUND = "게시글을 찾을 수 없습니다.";
+    /** 게시글을 찾을 수 없을 때의 안내 문구 키. */
+    private static final String POST_NOT_FOUND = "board.error.postNotFound";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -159,31 +160,34 @@ public final class BoardHandler {
 
         StringBuilder sb = new StringBuilder(4096);
         if (posts.isEmpty()) {
-            sb.append("<p class=\"gc-board-empty gc-muted\">아직 게시글이 없습니다.</p>");
+            sb.append("<p class=\"gc-board-empty gc-muted\">").append(t(request, "board.list.empty")).append("</p>");
         } else {
-            sb.append("<table class=\"gc-table gc-post-table\"><thead><tr><th class=\"gc-col-num\">번호</th><th>제목</th>")
-                    .append("<th class=\"gc-col-author\">작성자</th><th class=\"gc-col-date\">작성 일시</th></tr></thead><tbody>");
+            sb.append("<table class=\"gc-table gc-post-table\"><thead><tr><th class=\"gc-col-num\">")
+                    .append(t(request, "board.list.colNumber")).append("</th><th>").append(t(request, "board.list.colTitle"))
+                    .append("</th><th class=\"gc-col-author\">").append(t(request, "board.list.colAuthor"))
+                    .append("</th><th class=\"gc-col-date\">").append(t(request, "board.list.colDate"))
+                    .append("</th></tr></thead><tbody>");
             for (int i = 0; i < posts.size(); i++) {
                 Post post = posts.get(i);
                 sb.append("<tr><td class=\"gc-col-num\">").append(paging.displayNumber(i))
                         .append("</td><td class=\"gc-col-title\"><a href=\"").append(postUrl(board.getBoardNo(), post.getPostNo()))
                         .append("\">").append(Html.escape(post.getTitle())).append("</a></td><td class=\"gc-col-author\">")
-                        .append(Html.escape(post.getAuthorDisplayName())).append("</td><td class=\"gc-col-date\">")
+                        .append(Html.escape(authorName(request, post))).append("</td><td class=\"gc-col-date\">")
                         .append(Html.escape(Dates.format(post.getCreatedAt()))).append("</td></tr>");
             }
             sb.append("</tbody></table>");
         }
-        String writeButton = canWrite(board, user)
-                ? "<a class=\"gc-button\" href=\"" + boardUrl(board.getBoardNo()) + "/new\">글쓰기</a>" : "";
-        String summary = "게시글 " + total + "개"
-                + (board.isAdminOnlyWrite() ? " · 관리자만 글을 쓸 수 있는 게시판입니다." : "");
+        String writeButton = canWrite(board, user) ? "<a class=\"gc-button\" href=\"" + boardUrl(board.getBoardNo())
+                + "/new\">" + t(request, "board.write") + "</a>" : "";
+        String summary = Web.t(request, "board.list.count", total)
+                + (board.isAdminOnlyWrite() ? " · " + Web.t(request, "board.list.adminOnly") : "");
         final String base = boardUrl(board.getBoardNo());
         String content = Template.load(LIST_TEMPLATE).render(Values.of(
                 "name", board.getName(),
                 "writeButton", writeButton,
                 "summary", summary,
                 "list", sb.toString(),
-                "pager", paging.html(page -> base + "?page=" + page)));
+                "pager", paging.html(request, page -> base + "?page=" + page)), Web.lang(request));
         response.sendHtml(layout.page(request, board.getName(), content));
     }
 
@@ -201,23 +205,25 @@ public final class BoardHandler {
         String postUrl = postUrl(board.getBoardNo(), post.getPostNo());
         StringBuilder actions = new StringBuilder(512);
         if (canEdit(board, post, user)) {
-            actions.append("<a class=\"gc-button gc-button-secondary\" href=\"").append(postUrl).append("/edit\">수정</a>");
+            actions.append("<a class=\"gc-button gc-button-secondary\" href=\"").append(postUrl).append("/edit\">")
+                    .append(t(request, "board.action.edit")).append("</a>");
         }
         if (canDelete(post, user)) {
             actions.append("<form method=\"post\" action=\"").append(postUrl)
-                    .append("/delete\" class=\"gc-inline-form\" data-confirm=\"이 게시글을 삭제할까요? 되돌릴 수 없습니다.\">")
-                    .append(Layout.csrfInput(request))
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">삭제</button></form>");
+                    .append("/delete\" class=\"gc-inline-form\" data-confirm=\"").append(t(request, "board.action.deleteConfirm"))
+                    .append("\">").append(Layout.csrfInput(request))
+                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">").append(t(request, "board.action.delete"))
+                    .append("</button></form>");
         }
         String content = Template.load(VIEW_TEMPLATE).render(Values.of(
                 "listUrl", boardUrl(board.getBoardNo()),
                 "boardName", board.getName(),
                 "title", post.getTitle(),
-                "author", post.getAuthorDisplayName(),
+                "author", authorName(request, post),
                 "date", Dates.format(post.getCreatedAt()),
-                "edited", post.isEdited() ? " (수정 " + Dates.format(post.getUpdatedAt()) + ")" : "",
+                "edited", post.isEdited() ? " " + Web.t(request, "board.view.edited", Dates.format(post.getUpdatedAt())) : "",
                 "body", Markdown.renderPost(post.getContent()),
-                "actions", actions.toString()));
+                "actions", actions.toString()), Web.lang(request));
         response.sendHtml(layout.page(request, post.getTitle() + " - " + board.getName(), content));
     }
 
@@ -248,7 +254,7 @@ public final class BoardHandler {
         requireWrite(board, user);
         final String title = Validators.trim(Web.form(request, "title"));
         final String body = Validators.normalizeNewlines(Web.form(request, "content"));
-        String error = checkInput(title, body);
+        String error = Web.t(request, checkInput(title, body));
         if (error != null) {
             renderForm(request, response, board, null, error, title, body);
             return;
@@ -259,12 +265,12 @@ public final class BoardHandler {
                     PostDao.insert(conn, board.getBoardNo(), title, body, user.getUserNo()))).longValue();
         } catch (SQLException e) {
             if (Database.isForeignKeyViolation(e)) {
-                throw new HttpException(HttpStatus.NOT_FOUND, BOARD_NOT_FOUND);
+                throw HttpException.localized(HttpStatus.NOT_FOUND, BOARD_NOT_FOUND);
             }
             throw e;
         }
         log(request, user, "게시글 등록: " + describe(board, postNo, title));
-        Web.flash(request, false, "게시글을 등록했습니다.");
+        Web.flash(request, false, Web.t(request, "board.flash.created"));
         response.redirect(postUrl(board.getBoardNo(), postNo));
     }
 
@@ -297,7 +303,7 @@ public final class BoardHandler {
         requireEdit(board, post, user);
         final String title = Validators.trim(Web.form(request, "title"));
         final String body = Validators.normalizeNewlines(Web.form(request, "content"));
-        String error = checkInput(title, body);
+        String error = Web.t(request, checkInput(title, body));
         if (error != null) {
             renderForm(request, response, board, post, error, title, body);
             return;
@@ -305,10 +311,10 @@ public final class BoardHandler {
         boolean updated = context.getDatabase()
                 .execute(conn -> Boolean.valueOf(PostDao.update(conn, post.getPostNo(), title, body))).booleanValue();
         if (!updated) {
-            throw new HttpException(HttpStatus.NOT_FOUND, POST_NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, POST_NOT_FOUND);
         }
         log(request, user, "게시글 수정: " + describe(board, post.getPostNo(), title) + authorNote(post, user));
-        Web.flash(request, false, "게시글을 고쳤습니다.");
+        Web.flash(request, false, Web.t(request, "board.flash.updated"));
         response.redirect(postUrl(board.getBoardNo(), post.getPostNo()));
     }
 
@@ -324,15 +330,15 @@ public final class BoardHandler {
         Board board = loadBoard(request);
         final Post post = loadPost(request, board);
         if (!canDelete(post, user)) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "이 게시글을 삭제할 권한이 없습니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "board.error.cannotDelete");
         }
         boolean deleted = context.getDatabase()
                 .execute(conn -> Boolean.valueOf(PostDao.delete(conn, post.getPostNo()))).booleanValue();
         if (deleted) {
             log(request, user, "게시글 삭제: " + describe(board, post.getPostNo(), post.getTitle()) + authorNote(post, user));
-            Web.flash(request, false, "게시글을 삭제했습니다.");
+            Web.flash(request, false, Web.t(request, "board.flash.deleted"));
         } else {
-            Web.flash(request, true, "이미 삭제된 게시글입니다.");
+            Web.flash(request, true, Web.t(request, "board.flash.alreadyDeleted"));
         }
         response.redirect(boardUrl(board.getBoardNo()));
     }
@@ -348,7 +354,7 @@ public final class BoardHandler {
         final long boardNo = parseNumber(request.getPathVariable("boardNo"), BOARD_NOT_FOUND);
         Board board = context.getDatabase().execute(conn -> BoardDao.findByNo(conn, boardNo));
         if (board == null) {
-            throw new HttpException(HttpStatus.NOT_FOUND, BOARD_NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, BOARD_NOT_FOUND);
         }
         return board;
     }
@@ -365,7 +371,7 @@ public final class BoardHandler {
         final long postNo = parseNumber(request.getPathVariable("postNo"), POST_NOT_FOUND);
         Post post = context.getDatabase().execute(conn -> PostDao.findByNo(conn, postNo));
         if (post == null || post.getBoardNo() != board.getBoardNo()) {
-            throw new HttpException(HttpStatus.NOT_FOUND, POST_NOT_FOUND);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, POST_NOT_FOUND);
         }
         return post;
     }
@@ -374,13 +380,13 @@ public final class BoardHandler {
      * 주소의 번호 조각을 읽는다.
      *
      * @param text     번호 조각
-     * @param notFound 형식이 틀렸을 때 보여줄 안내 문구
+     * @param notFound 형식이 틀렸을 때 보여줄 안내 문구의 키
      * @return 번호
      * @throws HttpException 형식이 틀린 경우 (404)
      */
     private static long parseNumber(String text, String notFound) {
         if (text == null || !text.matches(NUMBER_PATTERN)) {
-            throw new HttpException(HttpStatus.NOT_FOUND, notFound);
+            throw HttpException.localized(HttpStatus.NOT_FOUND, notFound);
         }
         return Long.parseLong(text);
     }
@@ -394,7 +400,7 @@ public final class BoardHandler {
      */
     private static void requireWrite(Board board, User user) {
         if (!canWrite(board, user)) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "이 게시판에는 관리자만 글을 쓸 수 있습니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "board.error.adminOnly");
         }
     }
 
@@ -408,7 +414,7 @@ public final class BoardHandler {
      */
     private static void requireEdit(Board board, Post post, User user) {
         if (!canEdit(board, post, user)) {
-            throw new HttpException(HttpStatus.FORBIDDEN, "이 게시글을 고칠 권한이 없습니다.");
+            throw HttpException.localized(HttpStatus.FORBIDDEN, "board.error.cannotEdit");
         }
     }
 
@@ -419,8 +425,8 @@ public final class BoardHandler {
      * @param body  본문 (줄바꿈을 정리한 값)
      * @return 규칙에 맞으면 null, 아니면 안내 문구
      */
-    private static String checkInput(String title, String body) {
-        String error = Validators.checkPostTitle(title);
+    private static Msg checkInput(String title, String body) {
+        Msg error = Validators.checkPostTitle(title);
         return error != null ? error : Validators.checkPostContent(body);
     }
 
@@ -445,6 +451,28 @@ public final class BoardHandler {
      */
     private static String authorNote(Post post, User user) {
         return post.isAuthor(user.getUserNo()) ? "" : " (작성자: " + post.getAuthorDisplayName() + ")";
+    }
+
+    /**
+     * 화면 문구를 이 요청의 언어로 찾아 HTML 이스케이프한다.
+     *
+     * @param request 요청
+     * @param key     문구 키
+     * @return 이스케이프된 문구
+     */
+    private static String t(HttpRequest request, String key) {
+        return Html.escape(Web.t(request, key));
+    }
+
+    /**
+     * 화면에 보여줄 작성자 이름을 만든다.
+     *
+     * @param request 요청 (작성자가 삭제된 경우의 문구 언어)
+     * @param post    게시글
+     * @return 작성자 닉네임. 작성자가 삭제되었으면 "(삭제된 사용자)" 를 화면 언어로 쓴 것. (이스케이프 전)
+     */
+    private static String authorName(HttpRequest request, Post post) {
+        return post.getAuthorNickname() == null ? Web.t(request, "common.deletedUser") : post.getAuthorNickname();
     }
 
     /**
@@ -475,8 +503,9 @@ public final class BoardHandler {
         String listUrl = boardUrl(board.getBoardNo());
         boolean isNew = post == null;
         String postUrl = isNew ? null : postUrl(board.getBoardNo(), post.getPostNo());
+        String heading = Web.t(request, isNew ? "board.form.newTitle" : "board.form.editTitle");
         String content = Template.load(FORM_TEMPLATE).render(Values.of(
-                "heading", isNew ? "글쓰기" : "글 수정",
+                "heading", heading,
                 "listUrl", listUrl,
                 "boardName", board.getName(),
                 "alert", Layout.alert(true, error),
@@ -484,8 +513,8 @@ public final class BoardHandler {
                 "csrf", Web.csrfToken(request),
                 "title", title,
                 "content", body,
-                "submit", isNew ? "등록" : "저장",
-                "cancelUrl", isNew ? listUrl : postUrl));
-        response.sendHtml(layout.page(request, (isNew ? "글쓰기" : "글 수정") + " - " + board.getName(), content));
+                "submit", Web.t(request, isNew ? "board.form.submitNew" : "board.form.submitEdit"),
+                "cancelUrl", isNew ? listUrl : postUrl), Web.lang(request));
+        response.sendHtml(layout.page(request, heading + " - " + board.getName(), content));
     }
 }

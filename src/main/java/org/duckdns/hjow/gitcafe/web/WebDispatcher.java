@@ -97,7 +97,7 @@ public final class WebDispatcher implements HttpHandler {
             if (e.getStatus() >= HttpStatus.INTERNAL_SERVER_ERROR && e.getStatus() != HttpStatus.SERVICE_UNAVAILABLE) {
                 logError(request, e);
             }
-            errorPages.send(request, response, e.getStatus(), e.getMessage());
+            errorPages.send(request, response, e);
         } catch (Exception e) {
             if (ClientAbortException.isCausedBy(e)) {
                 throw e;

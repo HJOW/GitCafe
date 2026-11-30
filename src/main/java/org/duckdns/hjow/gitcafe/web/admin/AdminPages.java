@@ -62,7 +62,7 @@ final class AdminPages {
         for (String[] item : Layout.adminMenu()) {
             menu.append("<a href=\"").append(item[0]).append('"')
                     .append(item[0].equals(activePath) ? " class=\"gc-active\" aria-current=\"page\"" : "")
-                    .append('>').append(Html.escape(item[1])).append("</a>");
+                    .append('>').append(Html.escape(Web.t(request, item[1]))).append("</a>");
         }
         String content = Template.load(TEMPLATE).render(Values.of(
                 "section", title,

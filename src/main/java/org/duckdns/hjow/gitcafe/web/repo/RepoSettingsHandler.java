@@ -109,7 +109,7 @@ public final class RepoSettingsHandler {
         } else if (type == null) {
             error = "권한 종류를 골라 주세요.";
         } else {
-            error = db.execute(conn -> RepoPermissions.grant(conn, repo, userId, type));
+            error = Web.t(request, db.execute(conn -> RepoPermissions.grant(conn, repo, userId, type)));
         }
         if (error != null) {
             renderUsers(request, response, repo, error, userId);
@@ -192,7 +192,7 @@ public final class RepoSettingsHandler {
         try {
             context.getRepoService().delete(repo);
         } catch (RepoException e) {
-            renderDelete(request, response, repo, e.getMessage());
+            renderDelete(request, response, repo, Web.t(request, e.getMsg()));
             return;
         }
         log(request, "저장소 삭제: " + repo.getRepoId());

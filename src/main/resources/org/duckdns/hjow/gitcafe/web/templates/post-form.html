@@ -1,22 +1,22 @@
 <section class="gc-card">
   <h1>{{heading}}</h1>
-  <p class="gc-muted gc-small">게시판: <a href="{{listUrl}}">{{boardName}}</a></p>
+  <p class="gc-muted gc-small">{{#board.form.board}} <a href="{{listUrl}}">{{boardName}}</a></p>
   {{{alert}}}
   <form method="post" action="{{action}}" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
     <label class="gc-field">
-      <span class="gc-label">제목</span>
+      <span class="gc-label">{{#board.form.title}}</span>
       <input type="text" name="title" value="{{title}}" required maxlength="255" autofocus>
     </label>
     <label class="gc-field">
-      <span class="gc-label">본문</span>
+      <span class="gc-label">{{#board.form.content}}</span>
       <textarea name="content" class="gc-editor" required maxlength="20000">
 {{content}}</textarea>
-      <span class="gc-help">Markdown 문법(**굵게**, `코드`, 목록, 링크 등)을 쓸 수 있습니다. HTML 태그는 실행되지 않고 글자 그대로 보입니다. 최대 20000자.</span>
+      <span class="gc-help">{{#board.form.contentHelp}}</span>
     </label>
     <div class="gc-actions">
       <button type="submit" class="gc-button">{{submit}}</button>
-      <a class="gc-button gc-button-secondary" href="{{cancelUrl}}">취소</a>
+      <a class="gc-button gc-button-secondary" href="{{cancelUrl}}">{{#board.form.cancel}}</a>
     </div>
   </form>
 </section>
