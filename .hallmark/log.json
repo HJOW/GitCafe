@@ -1,0 +1,27 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "restyle",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "coral",
+  "themeDark": "console",
+  "axes": "light/grotesk-sans/warm + dark/grotesk-sans/amber",
+  "hero": "none (app screen)",
+  "nav": "kept",
+  "footer": "kept",
+  "imagery": "none",
+  "photos": [],
+  "entry": "kept",
+  "fingerprint": "coral-light console-dark restyle gitcafe dashboard",
+  "sections": [
+   "kept: 21 app screens"
+  ],
+  "signature": "kept: the repository page (files, clone address, README)",
+  "waived": [
+   "49b"
+  ],
+  "prompt": "internal git server dashboard for a team: repositories, clone addresses, boards, admin tables; warm cafe light mode, technical dark mode",
+  "date": "2026-12-01"
+ }
+]

@@ -1,0 +1,12 @@
+{
+  "scanned": "2026-12-01",
+  "findings": {
+    "fonts": "Google Fonts: Nanum Gothic (400/700/800) + Nanum Gothic Coding (400/700), Noto Sans/JP/SC fallbacks (templates/layout.html L9; user decision PROGRESS.md 1.10)",
+    "palette": "hex custom properties --gc-* with a prefers-color-scheme dark block (static/css/gitcafe.css :root L4-36); literal colours outside it",
+    "motion": "none (no transitions, no animation library)",
+    "spacing": "rem literals, no spacing scale tokens (static/css/gitcafe.css)",
+    "framework": "none: Java server-rendered HTML (templates/*.html + HTML built in web/**/*.java), one stylesheet, one script (static/js/gitcafe.js); CSP allows only self + Google Fonts, no inline style or script"
+  },
+  "preserve": ["Nanum Gothic / Nanum Gothic Coding faces (user decision 1.10)", "light and dark modes", "markup, ids, classes, data-* hooks pinned by web_test.py and browser_test.mjs", "CSP: no inline style, no inline script, no new external origin"],
+  "introduce": ["tokens.css and base.css", "colour, scale, radius and control system", "focus, active and disabled states", "gates"]
+}
