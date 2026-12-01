@@ -24,14 +24,18 @@ import org.duckdns.hjow.gitcafe.web.view.Html;
  *
  * <p>등록</p>
  * <ul>
- *   <li>GET /admin/boards : 게시판 목록(게시판마다 설정 칸)과 신설 칸 ({@link #list})</li>
- *   <li>POST /admin/boards/new : 게시판 신설 ({@link #create})</li>
+ *   <li>GET /admin/boards : 게시판 목록. 신설 폼은 생성 버튼으로 여는 레이어 팝업에 있다. ({@link #list})</li>
+ *   <li>POST /admin/boards/new : 게시판 신설 ({@link #create}). 입력 오류이면 생성 팝업이 열린 목록을 다시 그린다.</li>
+ *   <li>GET /admin/boards/{boardNo} : 목록과 게시판 하나의 설정 팝업 ({@link #detail}). 목록에서 게시판을 누르면 이 팝업이 열린다.</li>
  *   <li>POST /admin/boards/{boardNo}/edit : 설정 변경 ({@link #update})</li>
  *   <li>POST /admin/boards/{boardNo}/delete : 게시판과 그 게시글 삭제 ({@link #delete}). 시스템 게시판(공지사항)은 지울 수 없다.</li>
  * </ul>
  *
  * <p>게시판 이름은 1~100자이고 중복될 수 있다. 표시 순서는 0~9999 이며 작은 값이 커뮤니티 메뉴의 앞에 나온다.
  * 모든 변경은 ADMIN 로그에 남긴다.</p>
+ *
+ * <p>팝업 (PROGRESS.md 2.17 절): 목록 화면에서는 고칠 수 없고 설정 팝업 안에서 고친다. 저장이 끝나면 게시판 주소로 보내
+ * 팝업을 다시 열고 안내 문구를 팝업 안에 보여준다. 신설과 삭제가 끝나면 목록으로 보낸다.</p>
  */
 public final class AdminBoardHandler {
 
@@ -46,6 +50,9 @@ public final class AdminBoardHandler {
 
     /** 표시 순서가 잘못되었을 때의 안내 문구 키. 자리 값: {0} 최솟값, {1} 최댓값. ({@link #badSortOrder(HttpRequest)}) */
     private static final String BAD_SORT_ORDER = "admin.boards.error.sortOrder";
+
+    /** 시스템 게시판을 지울 수 없다는 안내 문구 키. */
+    private static final String SYSTEM_NO_DELETE = "admin.boards.flash.systemNoDelete";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -65,7 +72,17 @@ public final class AdminBoardHandler {
     }
 
     /**
-     * 게시판 목록과 신설 칸을 보낸다. (GET /admin/boards)
+     * 게시판 설정 팝업의 주소를 만든다.
+     *
+     * @param boardNo 게시판 번호
+     * @return /admin/boards/{boardNo}
+     */
+    static String boardUrl(long boardNo) {
+        return PATH + "/" + boardNo;
+    }
+
+    /**
+     * 게시판 목록을 보낸다. (GET /admin/boards)
      *
      * @param request  요청
      * @param response 응답
@@ -73,7 +90,7 @@ public final class AdminBoardHandler {
      */
     public void list(HttpRequest request, HttpResponse response) throws Exception {
         AdminPages.requireMaster(request);
-        render(request, response, null, null, "", null, false);
+        renderList(request, response, createDialog(request, null, "", null, false, false), "");
     }
 
     /**
@@ -94,7 +111,7 @@ public final class AdminBoardHandler {
             error = badSortOrder(request);
         }
         if (error != null) {
-            render(request, response, null, error, name, sortText, adminOnly);
+            renderList(request, response, createDialog(request, error, name, sortText, adminOnly, true), "");
             return;
         }
         long boardNo = context.getDatabase().execute(conn -> Long.valueOf(
@@ -103,6 +120,20 @@ public final class AdminBoardHandler {
                 + ", 관리자만 등록: " + yesNo(adminOnly) + ")");
         Web.flash(request, false, Web.t(request, "admin.boards.flash.created", name));
         response.redirect(PATH);
+    }
+
+    /**
+     * 게시판 목록과 그 게시판의 설정 팝업을 보낸다. 팝업은 화면을 열자마자 열린다. (GET /admin/boards/{boardNo})
+     *
+     * @param request  요청
+     * @param response 응답
+     * @throws Exception 처리 중 오류가 난 경우
+     */
+    public void detail(HttpRequest request, HttpResponse response) throws Exception {
+        AdminPages.requireMaster(request);
+        Board board = loadBoard(request);
+        renderDetail(request, response, board, null, board.getName(), String.valueOf(board.getSortOrder()),
+                board.isAdminOnlyWrite());
     }
 
     /**
@@ -116,15 +147,15 @@ public final class AdminBoardHandler {
         AdminPages.requireMaster(request);
         final Board board = loadBoard(request);
         final String name = Validators.trim(Web.form(request, "name"));
-        final Integer sortOrder = Validators.parseBoardSortOrder(Web.form(request, "sortOrder"));
+        String sortText = Web.form(request, "sortOrder");
+        final Integer sortOrder = Validators.parseBoardSortOrder(sortText);
         final boolean adminOnly = "1".equals(Web.form(request, "adminOnly"));
         String error = Web.t(request, Validators.checkBoardName(name));
         if (error == null && sortOrder == null) {
             error = badSortOrder(request);
         }
         if (error != null) {
-            render(request, response, Web.t(request, "admin.boards.error.saveFailed", board.getName(), error), null, "", null,
-                    false);
+            renderDetail(request, response, board, error, name, sortText, adminOnly);
             return;
         }
         boolean updated = context.getDatabase().execute(conn -> Boolean.valueOf(
@@ -136,7 +167,7 @@ public final class AdminBoardHandler {
                 + "', 표시 순서 " + board.getSortOrder() + " → " + sortOrder + ", 관리자만 등록 "
                 + yesNo(board.isAdminOnlyWrite()) + " → " + yesNo(adminOnly));
         Web.flash(request, false, Web.t(request, "admin.boards.flash.updated", name));
-        response.redirect(PATH);
+        response.redirect(boardUrl(board.getBoardNo()));
     }
 
     /**
@@ -150,8 +181,8 @@ public final class AdminBoardHandler {
         AdminPages.requireMaster(request);
         final Board board = loadBoard(request);
         if (board.isSystem()) {
-            Web.flash(request, true, Web.t(request, "admin.boards.flash.systemNoDelete"));
-            response.redirect(PATH);
+            Web.flash(request, true, Web.t(request, SYSTEM_NO_DELETE));
+            response.redirect(boardUrl(board.getBoardNo()));
             return;
         }
         Database db = context.getDatabase();
@@ -204,90 +235,151 @@ public final class AdminBoardHandler {
     }
 
     /**
-     * 게시판 관리 화면을 보낸다.
+     * 게시판 목록 화면을 보낸다. 생성 팝업과 (있으면) 설정 팝업을 함께 넣는다.
      *
-     * @param request     요청
-     * @param response    응답
-     * @param listError   목록 위에 보여줄 오류 문구. 없으면 null.
-     * @param createError 신설 칸에 보여줄 오류 문구. 없으면 null.
-     * @param name        신설 칸에 다시 채울 이름
-     * @param sortText    신설 칸에 다시 채울 표시 순서. null 이면 (가장 큰 표시 순서 + 1).
-     * @param adminOnly   신설 칸의 관리자만 등록 허용을 선택해 둘지 여부
+     * @param request      요청
+     * @param response     응답
+     * @param createDialog 생성 팝업 HTML ({@link #createDialog})
+     * @param itemDialog   설정 팝업 HTML. 없으면 빈 문자열.
      * @throws Exception 처리 중 오류가 난 경우
      */
-    private void render(HttpRequest request, HttpResponse response, String listError, String createError, String name,
-            String sortText, boolean adminOnly) throws Exception {
+    private void renderList(HttpRequest request, HttpResponse response, String createDialog, String itemDialog)
+            throws Exception {
         Database db = context.getDatabase();
         List<Board> boards = db.execute(BoardDao::listAll);
         Map<Long, Long> postCounts = db.execute(PostDao::countAllBoards);
-        String sortValue = sortText;
-        if (sortValue == null) {
-            int max = db.execute(conn -> Integer.valueOf(BoardDao.maxSortOrder(conn))).intValue();
-            sortValue = String.valueOf(Math.min(Validators.BOARD_SORT_MAX, max + 1));
-        }
-        String csrf = Layout.csrfInput(request);
         StringBuilder sb = new StringBuilder(4096);
-        String nameLabel = AdminPages.t(request, "admin.boards.field.name");
-        String sortLabel = AdminPages.t(request, "admin.boards.field.sortOrder");
-        sb.append("<section class=\"gc-card\"><h2>").append(AdminPages.t(request, "admin.boards.listTitle"))
-                .append(" <span class=\"gc-muted gc-small\">").append(AdminPages.t(request, "admin.boards.count", boards.size()))
-                .append("</span></h2><p class=\"gc-muted\">").append(AdminPages.t(request, "admin.boards.help")).append("</p>");
+        sb.append("<section class=\"gc-card\">").append(AdminPages.listHead(request, Web.t(request, "admin.boards.listTitle"),
+                Web.t(request, "admin.boards.count", boards.size()),
+                AdminPages.createButton(request, "admin.boards.create.title")))
+                .append("<p class=\"gc-muted gc-small\">").append(AdminPages.t(request, "admin.boards.help")).append("</p>");
         if (boards.isEmpty()) {
             sb.append("<p class=\"gc-muted\">").append(AdminPages.t(request, "admin.boards.empty")).append("</p>");
-        }
-        for (Board board : boards) {
-            Long count = postCounts.get(Long.valueOf(board.getBoardNo()));
-            long posts = count == null ? 0 : count.longValue();
-            String base = PATH + "/" + board.getBoardNo();
-            sb.append("<div class=\"gc-board-item gc-card\" id=\"board-").append(board.getBoardNo()).append("\">")
-                    .append("<form method=\"post\" action=\"").append(base).append("/edit\" class=\"gc-row-form\">").append(csrf)
-                    .append("<input type=\"text\" name=\"name\" value=\"").append(Html.escape(board.getName()))
-                    .append("\" required maxlength=\"").append(Validators.BOARD_NAME_MAX).append("\" aria-label=\"")
-                    .append(AdminPages.t(request, "admin.boards.field.boardName")).append("\">")
-                    .append("<label class=\"gc-check\">").append(sortLabel)
-                    .append(" <input type=\"number\" name=\"sortOrder\" value=\"")
-                    .append(board.getSortOrder()).append("\" min=\"").append(Validators.BOARD_SORT_MIN).append("\" max=\"")
-                    .append(Validators.BOARD_SORT_MAX).append("\" required></label>")
-                    .append("<label class=\"gc-check\"><input type=\"checkbox\" name=\"adminOnly\" value=\"1\"")
-                    .append(board.isAdminOnlyWrite() ? " checked" : "").append("> ")
-                    .append(AdminPages.t(request, "admin.boards.field.adminOnlyShort")).append("</label>")
-                    .append("<button type=\"submit\" class=\"gc-button gc-button-small\">")
-                    .append(AdminPages.t(request, "admin.boards.save")).append("</button></form>")
-                    .append("<div class=\"gc-row-form gc-board-meta\"><span class=\"gc-muted gc-small\">")
-                    .append(AdminPages.t(request, "admin.boards.postCount", posts))
-                    .append(" · <a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">")
-                    .append(AdminPages.t(request, "admin.boards.viewBoard")).append("</a></span>");
-            if (board.isSystem()) {
-                sb.append(AdminPages.badge(Web.t(request, "admin.boards.systemBadge"), "ok"));
-            } else {
-                sb.append("<form method=\"post\" action=\"").append(base).append("/delete\" class=\"gc-inline-form\" data-confirm=\"")
-                        .append(AdminPages.t(request, "admin.boards.deleteConfirm", board.getName(), posts))
-                        .append("\">").append(csrf)
-                        .append("<button type=\"submit\" class=\"gc-button gc-button-small gc-button-danger\">")
-                        .append(AdminPages.t(request, "admin.boards.delete")).append("</button></form>");
+        } else {
+            sb.append("<table class=\"gc-table\"><thead><tr><th>").append(AdminPages.t(request, "admin.boards.col.name"))
+                    .append("</th><th class=\"gc-col-num\">").append(AdminPages.t(request, "admin.boards.col.sortOrder"))
+                    .append("</th><th>").append(AdminPages.t(request, "admin.boards.col.write"))
+                    .append("</th><th class=\"gc-col-num\">").append(AdminPages.t(request, "admin.boards.col.posts"))
+                    .append("</th></tr></thead><tbody>");
+            for (Board board : boards) {
+                Long count = postCounts.get(Long.valueOf(board.getBoardNo()));
+                sb.append(AdminPages.rowStart()).append("<td>")
+                        .append(AdminPages.itemLink(boardUrl(board.getBoardNo()), Html.escape(board.getName())));
+                if (board.isSystem()) {
+                    sb.append(' ').append(AdminPages.badge(Web.t(request, "admin.boards.systemBadge"), "ok"));
+                }
+                sb.append("</td><td class=\"gc-col-num\">").append(board.getSortOrder()).append("</td><td>")
+                        .append(board.isAdminOnlyWrite()
+                                ? AdminPages.badge(Web.t(request, "admin.boards.write.adminOnly"), "warn")
+                                : AdminPages.badge(Web.t(request, "admin.boards.write.all"), "muted"))
+                        .append("</td><td class=\"gc-col-num\">").append(count == null ? 0 : count.longValue())
+                        .append("</td></tr>");
             }
-            sb.append("</div></div>");
+            sb.append("</tbody></table>");
+        }
+        sb.append("</section>").append(createDialog).append(itemDialog);
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", sb.toString());
+    }
+
+    /**
+     * 게시판 신설 팝업 HTML 을 만든다.
+     *
+     * @param request   요청
+     * @param error     팝업에 보여줄 오류 문구. 없으면 null.
+     * @param name      다시 채울 이름
+     * @param sortText  다시 채울 표시 순서. null 이면 (가장 큰 표시 순서 + 1).
+     * @param adminOnly 관리자만 등록 허용을 선택해 둘지 여부
+     * @param autoOpen  화면을 열자마자 팝업을 열지 여부 (입력 오류로 다시 그릴 때 true)
+     * @return 팝업 HTML
+     * @throws Exception 가장 큰 표시 순서를 조회하지 못한 경우
+     */
+    private String createDialog(HttpRequest request, String error, String name, String sortText, boolean adminOnly,
+            boolean autoOpen) throws Exception {
+        String sortValue = sortText;
+        if (sortValue == null) {
+            int max = context.getDatabase().execute(conn -> Integer.valueOf(BoardDao.maxSortOrder(conn))).intValue();
+            sortValue = String.valueOf(Math.min(Validators.BOARD_SORT_MAX, max + 1));
+        }
+        String body = Layout.alert(true, error) + "<form method=\"post\" action=\"" + PATH + "/new\" class=\"gc-form\">"
+                + Layout.csrfInput(request) + boardFields(request, name, sortValue, adminOnly, true)
+                + "<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">"
+                + AdminPages.t(request, "admin.boards.create.submit") + "</button></div></form>";
+        return AdminPages.dialog(request, AdminPages.CREATE_DIALOG_ID, AdminPages.t(request, "admin.boards.create.title"),
+                PATH, autoOpen, body);
+    }
+
+    /**
+     * 게시판 목록과 그 게시판의 설정 팝업(자동으로 열림)을 보낸다. 세션의 안내 문구와 오류 문구는 팝업 안에 보여준다.
+     *
+     * @param request   요청
+     * @param response  응답
+     * @param board     게시판
+     * @param error     보여줄 오류 문구. 없으면 null.
+     * @param name      이름 입력칸에 채울 값
+     * @param sortText  표시 순서 입력칸에 채울 값
+     * @param adminOnly 관리자만 등록 허용을 선택해 둘지 여부
+     * @throws Exception 처리 중 오류가 난 경우
+     */
+    private void renderDetail(HttpRequest request, HttpResponse response, final Board board, String error, String name,
+            String sortText, boolean adminOnly) throws Exception {
+        long posts = context.getDatabase()
+                .execute(conn -> Long.valueOf(PostDao.countByBoard(conn, board.getBoardNo()))).longValue();
+        String base = boardUrl(board.getBoardNo());
+        String csrf = Layout.csrfInput(request);
+        StringBuilder sb = new StringBuilder(4096);
+        sb.append(Layout.takeFlash(request)).append(Layout.alert(true, error))
+                .append("<section class=\"gc-card\"><p class=\"gc-muted gc-small\">")
+                .append(AdminPages.t(request, "admin.boards.postCount", posts))
+                .append(" · <a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">")
+                .append(AdminPages.t(request, "admin.boards.viewBoard")).append("</a></p>")
+                .append("<form method=\"post\" action=\"").append(base).append("/edit\" class=\"gc-form\">").append(csrf)
+                .append(boardFields(request, name, sortText, adminOnly, false))
+                .append("<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
+                .append(AdminPages.t(request, "admin.boards.save")).append("</button></div></form></section>");
+
+        sb.append("<section class=\"gc-card gc-danger-zone\"><h2>").append(AdminPages.t(request, "admin.boards.delete.title"))
+                .append("</h2>");
+        if (board.isSystem()) {
+            sb.append("<p class=\"gc-muted\">").append(AdminPages.t(request, SYSTEM_NO_DELETE)).append("</p>");
+        } else {
+            sb.append("<p>").append(AdminPages.t(request, "admin.boards.delete.help"))
+                    .append(" <strong>").append(AdminPages.t(request, "admin.irreversible")).append("</strong></p>")
+                    .append("<form method=\"post\" action=\"").append(base).append("/delete\" class=\"gc-inline-form\" data-confirm=\"")
+                    .append(AdminPages.t(request, "admin.boards.deleteConfirm", board.getName(), posts))
+                    .append("\">").append(csrf)
+                    .append("<button type=\"submit\" class=\"gc-button gc-button-danger\">")
+                    .append(AdminPages.t(request, "admin.boards.delete.submit")).append("</button></form>");
         }
         sb.append("</section>");
 
-        sb.append("<section class=\"gc-card gc-medium\" id=\"new-board\"><h2>").append(AdminPages.t(request, "admin.boards.create.title"))
-                .append("</h2>").append(Layout.alert(true, createError))
-                .append("<form method=\"post\" action=\"").append(PATH).append("/new\" class=\"gc-form\">").append(csrf)
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(nameLabel)
-                .append("</span><input type=\"text\" name=\"name\" value=\"")
-                .append(Html.escape(name)).append("\" required maxlength=\"").append(Validators.BOARD_NAME_MAX).append("\">")
-                .append("<span class=\"gc-help\">").append(AdminPages.t(request, "admin.boards.help.name", Validators.BOARD_NAME_MAX))
-                .append("</span></label>")
-                .append("<label class=\"gc-field\"><span class=\"gc-label\">").append(sortLabel)
-                .append("</span><input type=\"number\" name=\"sortOrder\" value=\"")
-                .append(Html.escape(sortValue)).append("\" min=\"").append(Validators.BOARD_SORT_MIN).append("\" max=\"")
-                .append(Validators.BOARD_SORT_MAX).append("\" required><span class=\"gc-help\">")
-                .append(AdminPages.t(request, "admin.boards.help.sortOrder", Validators.BOARD_SORT_MIN, Validators.BOARD_SORT_MAX))
-                .append("</span></label>")
-                .append("<label class=\"gc-check\"><input type=\"checkbox\" name=\"adminOnly\" value=\"1\"")
-                .append(adminOnly ? " checked" : "").append("> ").append(AdminPages.t(request, "admin.boards.field.adminOnly"))
-                .append("</label><div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">")
-                .append(AdminPages.t(request, "admin.boards.create.submit")).append("</button></div></form></section>");
-        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), Layout.alert(true, listError), sb.toString());
+        String title = Html.escape(board.getName())
+                + (board.isSystem() ? " " + AdminPages.badge(Web.t(request, "admin.boards.systemBadge"), "ok") : "");
+        renderList(request, response, createDialog(request, null, "", null, false, false),
+                AdminPages.dialog(request, AdminPages.ITEM_DIALOG_ID, title, PATH, true, sb.toString()));
+    }
+
+    /**
+     * 게시판 입력칸(이름, 표시 순서, 관리자만 등록 허용) HTML 을 만든다. 신설 팝업과 설정 팝업이 함께 쓴다.
+     *
+     * @param request   요청 (문구 언어)
+     * @param name      이름 입력칸에 채울 값
+     * @param sortText  표시 순서 입력칸에 채울 값
+     * @param adminOnly 관리자만 등록 허용을 선택해 둘지 여부
+     * @param autofocus 이름 입력칸에 처음 초점을 둘지 여부 (팝업을 열면 그 칸에 바로 입력할 수 있다)
+     * @return 입력칸 HTML
+     */
+    private static String boardFields(HttpRequest request, String name, String sortText, boolean adminOnly,
+            boolean autofocus) {
+        return "<label class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.boards.field.name")
+                + "</span><input type=\"text\" name=\"name\" value=\"" + Html.escape(name) + "\" required maxlength=\""
+                + Validators.BOARD_NAME_MAX + "\"" + (autofocus ? " autofocus" : "") + "><span class=\"gc-help\">"
+                + AdminPages.t(request, "admin.boards.help.name", Validators.BOARD_NAME_MAX) + "</span></label>"
+                + "<label class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.boards.field.sortOrder")
+                + "</span><input type=\"number\" name=\"sortOrder\" value=\"" + Html.escape(sortText) + "\" min=\""
+                + Validators.BOARD_SORT_MIN + "\" max=\"" + Validators.BOARD_SORT_MAX + "\" required><span class=\"gc-help\">"
+                + AdminPages.t(request, "admin.boards.help.sortOrder", Validators.BOARD_SORT_MIN, Validators.BOARD_SORT_MAX)
+                + "</span></label>"
+                + "<label class=\"gc-check\"><input type=\"checkbox\" name=\"adminOnly\" value=\"1\""
+                + (adminOnly ? " checked" : "") + "> " + AdminPages.t(request, "admin.boards.field.adminOnly") + "</label>";
     }
 }

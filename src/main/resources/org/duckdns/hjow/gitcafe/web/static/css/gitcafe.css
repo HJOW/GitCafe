@@ -930,24 +930,6 @@ h3 {
   margin: 0;
 }
 
-.gc-board-item {
-  padding: 1rem 1.25rem;
-}
-
-.gc-board-item .gc-row-form input[type="text"] {
-  flex: 1 1 12rem;
-}
-
-.gc-board-item .gc-row-form input[type="number"] {
-  width: 6rem;
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
-  background: var(--gc-bg);
-  color: var(--gc-text);
-  font: inherit;
-}
-
 .gc-check {
   display: inline-flex;
   align-items: center;
@@ -1013,9 +995,112 @@ h3 {
   font-size: 0.85rem;
 }
 
-.gc-board-meta {
+/* 관리 목록의 머리 (제목, 개수, 생성 버튼) */
+.gc-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  margin-top: 0.6rem;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.25rem;
+}
+
+.gc-list-head h2 {
+  margin: 0;
+}
+
+/* 관리 화면의 표가 화면보다 넓으면 카드 안에서 옆으로 스크롤한다.
+   화면 전체가 넓어지면 휴대폰 브라우저가 화면 틀을 넓혀서 레이어 팝업이 보이는 영역 밖으로 밀린다. */
+.gc-admin .gc-settings-body > .gc-card {
+  overflow-x: auto;
+}
+
+/* 누르면 관리 팝업이 열리는 목록 줄 */
+.gc-row-link {
+  cursor: pointer;
+}
+
+.gc-row-link:hover td {
+  background: var(--gc-code-bg);
+}
+
+/* 관리 화면의 레이어 팝업 (생성, 관리 창). 제목 줄은 내용을 내려도 위에 남는다. */
+.gc-dialog {
+  width: min(46rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  overflow: auto;
+  color-scheme: light dark;
+  color: var(--gc-text);
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-border);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+.gc-dialog::backdrop {
+  background: rgba(16, 20, 27, 0.65);
+}
+
+.gc-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+  background: var(--gc-surface);
+  border-bottom: 1px solid var(--gc-border);
+}
+
+.gc-dialog-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.gc-dialog-head form {
+  flex: none;
+  margin: 0;
+}
+
+.gc-dialog-body {
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+/* 팝업 안의 구역은 카드 대신 구분선으로 나눈다. */
+.gc-dialog-body > .gc-card {
+  margin: 0;
+  padding: 1rem 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--gc-border);
+  border-radius: 0;
+}
+
+.gc-dialog-body > .gc-card:first-child,
+.gc-dialog-body > .gc-alert + .gc-card,
+.gc-dialog-body > p + .gc-card {
+  border-top: 0;
+  padding-top: 0.25rem;
+}
+
+.gc-dialog-body > .gc-card:last-child {
+  padding-bottom: 0;
+}
+
+.gc-dialog-body > .gc-danger-zone {
+  border-top: 2px solid var(--gc-danger);
+}
+
+.gc-dialog-body h2 {
+  font-size: 1.05rem;
+}
+
+.gc-dialog-body .gc-form {
+  margin-bottom: 0;
 }
 
 /* 언어 선택 (상단 바 오른쪽) */

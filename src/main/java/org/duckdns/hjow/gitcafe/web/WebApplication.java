@@ -161,6 +161,7 @@ public final class WebApplication {
         AdminBoardHandler boards = new AdminBoardHandler(context, layout);
         router.get("/admin/boards", boards::list);
         router.post("/admin/boards/new", boards::create);
+        router.get("/admin/boards/{boardNo}", boards::detail);
         router.post("/admin/boards/{boardNo}/edit", boards::update);
         router.post("/admin/boards/{boardNo}/delete", boards::delete);
 

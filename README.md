@@ -42,6 +42,9 @@ no external database server.
   and copy ready-made `git config` commands for your account.
 
 ### Administration (master administrator only)
+The Users, Repositories and Boards pages show only a list. The create button above the list opens the creation form in a pop-up window,
+and selecting an item in the list opens a pop-up window for managing it. (On the Repositories page, the create button opens the New repository page.)
+
 * **Users:** create, edit, reset passwords (optionally revoking the Git token too), revoke tokens, lock and unlock, delete.
   GitCafe has no self sign-up. The master administrator changes their own password on the Profile page, which asks for the current one.
 * **Repositories:** see every repository on the server, delete them, change owners, grant access.

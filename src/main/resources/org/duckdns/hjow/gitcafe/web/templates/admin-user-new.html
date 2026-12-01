@@ -1,0 +1,31 @@
+{{{formAlert}}}
+<form method="post" action="/admin/users/new" class="gc-form">
+  <input type="hidden" name="_csrf" value="{{csrf}}">
+  <label class="gc-field">
+    <span class="gc-label">{{#admin.users.field.userId}}</span>
+    <input type="text" name="userId" value="{{userId}}" required minlength="4" maxlength="40" pattern="[A-Za-z0-9_]+" autocomplete="off" autofocus>
+    <span class="gc-help">{{#admin.users.help.userId}}</span>
+  </label>
+  <label class="gc-field">
+    <span class="gc-label">{{#admin.users.field.nickname}}</span>
+    <input type="text" name="nickname" value="{{nickname}}" required minlength="2" maxlength="40" autocomplete="off">
+    <span class="gc-help">{{#admin.users.help.nicknameNew}}</span>
+  </label>
+  <label class="gc-field">
+    <span class="gc-label">{{#admin.users.field.email}}</span>
+    <input type="text" name="email" value="{{email}}" required minlength="4" maxlength="40" autocomplete="off">
+    <span class="gc-help">{{#admin.users.help.email}}</span>
+  </label>
+  <label class="gc-field">
+    <span class="gc-label">{{#admin.users.field.password}}</span>
+    <input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+    <span class="gc-help">{{#admin.users.help.password}}</span>
+  </label>
+  <label class="gc-field">
+    <span class="gc-label">{{#admin.users.field.passwordConfirm}}</span>
+    <input type="password" name="passwordConfirm" required minlength="8" maxlength="128" autocomplete="new-password">
+  </label>
+  <div class="gc-actions">
+    <button type="submit" class="gc-button">{{#admin.users.create.submit}}</button>
+  </div>
+</form>

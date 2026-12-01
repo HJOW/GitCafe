@@ -131,6 +131,17 @@ def log_count(like, log_type=None):
     return int(q1(sql))
 
 
+def dialog_html(body, dialog_id='gc-dialog-item'):
+    """관리 화면의 레이어 팝업(dialog) 하나의 HTML 을 꺼낸다. 없으면 빈 문자열. (팝업은 겹쳐 들어가지 않는다)"""
+    found = re.search(r'<dialog id="%s"[^>]*>.*?</dialog>' % re.escape(dialog_id), body, re.S)
+    return found.group(0) if found else ''
+
+
+def is_auto_dialog(html):
+    """화면을 열자마자 열리는 팝업인지 확인한다."""
+    return html.startswith('<dialog') and 'data-dialog-auto' in html[:html.index('>')]
+
+
 def login(client, user_id, password, next_path=None):
     client.get('/login')
     form = {'userId': user_id, 'password': password}
@@ -1241,12 +1252,20 @@ def stage8_users():
     check('/admin 은 사용자 관리로 이동', r.status == 303 and r.location == '/admin/users', r.location)
     r = m.get('/admin/users')
     users = int(q1("SELECT COUNT(*) FROM GC_USER"))
+    master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
     check('사용자 목록: 사용자 수, 마스터 먼저, 상태 표시', r.status == 200 and ('%d명' % users) in r.body
-          and r.body.index(MASTER_ID) < r.body.index('board_a') and 'gc-badge-ok">마스터<' in r.body
-          and 'action="/admin/users/new"' in r.body, r.status)
+          and r.body.index(MASTER_ID) < r.body.index('board_a') and 'gc-badge-ok">마스터<' in r.body, r.status)
     check('관리 옆 메뉴 5개, 현재 메뉴 표시', all(('href="%s"' % p) in r.body for p in
           ['/admin/users', '/admin/repos', '/admin/boards', '/admin/settings', '/admin/logs'])
           and 'href="/admin/users" class="gc-active"' in r.body)
+    create = dialog_html(r.body, 'gc-dialog-create')
+    check('목록: 생성 폼은 생성 버튼으로 여는 닫힌 팝업 안에만 있음', 'data-dialog-open="gc-dialog-create"' in r.body
+          and 'action="/admin/users/new"' in create and not is_auto_dialog(create)
+          and r.body.count('action="/admin/users/new"') == 1 and 'data-dialog-return="/admin/users"' in create
+          and '>닫기</button>' in create and 'id="gc-dialog-item"' not in r.body)
+    check('목록: 사용자를 누르면 관리 팝업 (줄 전체, 링크), 목록에서는 고칠 수 없음',
+          ('<a href="/admin/users/%s" data-dialog-link' % master_no) in r.body and 'data-row-link' in r.body
+          and '/profile"' not in r.body and '/lock"' not in r.body and '/delete"' not in r.body)
 
     good = {'userId': 'Made_1', 'nickname': '만든이', 'email': 'made1@example.com',
             'password': 'made-pass-1', 'passwordConfirm': 'made-pass-1'}
@@ -1259,16 +1278,21 @@ def stage8_users():
         form = dict(good)
         form.update(change)
         r = m.post('/admin/users/new', form)
-        check('사용자 생성 거부: %s' % expect, r.status == 200 and expect in r.body and 'gc-alert-error' in r.body, r.status)
+        create = dialog_html(r.body, 'gc-dialog-create')
+        check('사용자 생성 거부 (생성 팝업이 열린 채 안내): %s' % expect, r.status == 200 and expect in create
+              and 'gc-alert-error' in create and is_auto_dialog(create) and 'data-row-link' in r.body, r.status)
     check('거부된 사용자는 만들어지지 않음', int(q1("SELECT COUNT(*) FROM GC_USER")) == users)
     form = dict(good, nickname='<b>닉</b>', email='bad')
     r = m.post('/admin/users/new', form)
-    check('거부 후 입력 값 이스케이프, 비밀번호는 다시 채우지 않음', 'value="&lt;b&gt;닉&lt;/b&gt;"' in r.body
+    check('거부 후 입력 값 이스케이프, 비밀번호는 다시 채우지 않음', 'value="&lt;b&gt;닉&lt;/b&gt;"' in dialog_html(r.body, 'gc-dialog-create')
           and 'made-pass-1' not in r.body)
     check('CSRF 없는 사용자 생성은 403', m.post('/admin/users/new', good, csrf=False).status == 403)
     r = m.post('/admin/users/new', good)
     made_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'Made_1'")
-    check('사용자 생성 후 사용자 화면으로 이동', r.status == 303 and r.location == '/admin/users/%s' % made_no, r.location)
+    check('사용자 생성 후 목록으로 이동', r.status == 303 and r.location == '/admin/users', r.location)
+    r = m.get('/admin/users')
+    check('목록 위에 생성 안내, 팝업은 닫힘', '사용자 Made_1 을(를) 만들었습니다' in r.body
+          and not is_auto_dialog(dialog_html(r.body, 'gc-dialog-create')) and 'id="gc-dialog-item"' not in r.body)
     check('생성한 사용자: 일반 사용자, 잠기지 않음, 토큰 없음',
           q("SELECT NICKNAME, EMAIL, IS_MASTER, IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no)
           == '만든이\tmade1@example.com\tFALSE\tFALSE\n'
@@ -1280,25 +1304,38 @@ def stage8_users():
 
     base = '/admin/users/%s' % made_no
     r = m.get(base)
-    check('사용자 화면: 정보, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제', r.status == 200 and all(x in r.body for x in [
-        'value="만든이"', 'value="made1@example.com"', 'action="%s/profile"' % base, 'action="%s/password"' % base,
-        '발급된 토큰이 없습니다', 'action="%s/lock"' % base, '소유한 저장소가 없습니다', 'action="%s/delete"' % base]), r.status)
+    item = dialog_html(r.body)
+    check('사용자 관리 팝업 (자동으로 열림): 정보, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제', r.status == 200 and is_auto_dialog(item)
+          and all(x in item for x in [
+              '>Made_1 <span class="gc-badge', 'value="만든이"', 'value="made1@example.com"', 'action="%s/profile"' % base,
+              'action="%s/password"' % base, '발급된 토큰이 없습니다', 'action="%s/lock"' % base, '소유한 저장소가 없습니다',
+              'action="%s/delete"' % base, 'data-dialog-return="/admin/users"']), r.status)
+    check('관리 팝업 뒤에 목록, 생성 팝업은 닫힘', 'data-row-link' in r.body and r.body.count('<dialog id="gc-dialog-') == 2
+          and not is_auto_dialog(dialog_html(r.body, 'gc-dialog-create')) and 'href="/admin/users" class="gc-active"' in r.body)
     for p in ['/admin/users/999999', '/admin/users/abc', '/admin/users/0']:
         check('없는 사용자 404: ' + p, m.get(p).status == 404)
 
     # --- 정보 수정 ---
     r = m.post(base + '/profile', {'nickname': '글쓴이A', 'email': 'made1@example.com'})
-    check('정보 수정 거부: 닉네임 중복', r.status == 200 and '이미 다른 사용자가 쓰고 있는 닉네임' in r.body)
+    check('정보 수정 거부 (관리 팝업 안에 안내): 닉네임 중복', r.status == 200
+          and '이미 다른 사용자가 쓰고 있는 닉네임' in dialog_html(r.body) and is_auto_dialog(dialog_html(r.body)))
     r = m.post(base + '/profile', {'nickname': '만든이', 'email': ''})
-    check('정보 수정 거부: 일반 사용자는 이메일 필수', r.status == 200 and '이메일은 4자 이상' in r.body)
+    check('정보 수정 거부: 일반 사용자는 이메일 필수', r.status == 200 and '이메일은 4자 이상' in dialog_html(r.body))
     r = m.post(base + '/profile', {'nickname': '바뀐이', 'email': 'made2@example.com'})
-    check('정보 수정', r.status == 303 and q("SELECT NICKNAME, EMAIL FROM GC_USER WHERE USER_NO = %s" % made_no)
-          == '바뀐이\tmade2@example.com\n' and log_count('사용자 정보 수정: Made_1 %', 'ADMIN') == 1, r.status)
+    check('정보 수정 후 관리 팝업 주소로', r.status == 303 and r.location == base
+          and q("SELECT NICKNAME, EMAIL FROM GC_USER WHERE USER_NO = %s" % made_no)
+          == '바뀐이\tmade2@example.com\n' and log_count('사용자 정보 수정: Made_1 %', 'ADMIN') == 1, (r.status, r.location))
+    r = m.get(base)
+    item = dialog_html(r.body)
+    check('저장 안내는 다시 열린 관리 팝업 안에 (목록 위에는 없음)', is_auto_dialog(item)
+          and '사용자 정보를 저장했습니다' in item and r.body.count('사용자 정보를 저장했습니다') == 1 and 'value="바뀐이"' in item)
+    check('다시 열면 안내는 사라짐', '사용자 정보를 저장했습니다' not in m.get(base).body)
     check('바뀐 닉네임이 본인 상단 바에 반영', 'gc-nickname">바뀐이<' in made.get('/').body)
-    master_no = q1("SELECT USER_NO FROM GC_USER WHERE IS_MASTER = TRUE")
     r = m.get('/admin/users/%s' % master_no)
-    check('마스터 화면: 닉네임 고정, 잠금/삭제 불가 안내', 'name="nickname"' not in r.body and '마스터 관리자는 잠글 수 없습니다' in r.body
-          and '마스터 관리자는 삭제할 수 없습니다' in r.body and '/lock"' not in r.body and '/delete"' not in r.body)
+    item = dialog_html(r.body)
+    check('마스터 관리 팝업: 닉네임 고정, 잠금/삭제 불가 안내', item != '' and 'name="nickname"' not in item
+          and '마스터 관리자는 잠글 수 없습니다' in item and '마스터 관리자는 삭제할 수 없습니다' in item
+          and '/lock"' not in item and '/delete"' not in item)
     master_email = q1("SELECT EMAIL FROM GC_USER WHERE IS_MASTER = TRUE")
     r = m.post('/admin/users/%s/profile' % master_no, {'nickname': 'HACK', 'email': ''})
     check('마스터 정보 수정: 닉네임은 그대로, 이메일은 비울 수 있음', r.status == 303
@@ -1309,11 +1346,11 @@ def stage8_users():
     # --- 비밀번호 변경 ---
     other_session = logged_in_client('made_1', 'made-pass-1', '127.0.0.2')
     r = m.post(base + '/password', {'newPassword': 'short', 'newPasswordConfirm': 'short'})
-    check('비밀번호 변경 거부: 짧음', r.status == 200 and '비밀번호는 8자 이상' in r.body)
+    check('비밀번호 변경 거부 (관리 팝업 안에 안내): 짧음', r.status == 200 and '비밀번호는 8자 이상' in dialog_html(r.body))
     r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-x'})
-    check('비밀번호 변경 거부: 확인 불일치', r.status == 200 and '확인이 일치하지' in r.body)
+    check('비밀번호 변경 거부: 확인 불일치', r.status == 200 and '확인이 일치하지' in dialog_html(r.body))
     r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-2'})
-    check('비밀번호 변경 후 그 사용자의 세션 모두 종료', r.status == 303 and made.get('/').status == 303
+    check('비밀번호 변경 후 그 사용자의 세션 모두 종료', r.status == 303 and r.location == base and made.get('/').status == 303
           and other_session.get('/').status == 303, r.status)
     check('관리자 세션은 그대로', m.get('/admin/users').status == 200)
     check('새 비밀번호로 로그인, 옛 비밀번호 거부', login(Client(), 'made_1', 'made-pass-2').status == 303
@@ -1333,10 +1370,11 @@ def stage8_users():
     check('사용자 화면: 토큰 값은 보이지 않음', '토큰이 발급되어 있습니다' in r.body and token not in r.body
           and ('action="%s/token/revoke"' % base) in r.body)
     r = m.post(base + '/token/revoke', {})
-    check('토큰 무효화', r.status == 303 and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % made_no) == '0'
+    check('토큰 무효화', r.status == 303 and r.location == base
+          and q1("SELECT COUNT(*) FROM GC_TOKEN WHERE USER_NO = %s" % made_no) == '0'
           and log_count('토큰 무효화: Made_1', 'ADMIN') == 1, r.status)
-    r = m.get(base)
-    check('무효화 안내 후 토큰 없음 표시', '토큰을 무효화했습니다' in r.body and '발급된 토큰이 없습니다' in r.body)
+    item = dialog_html(m.get(base).body)
+    check('무효화 안내 후 토큰 없음 표시 (관리 팝업 안)', '토큰을 무효화했습니다' in item and '발급된 토큰이 없습니다' in item)
     m.post(base + '/token/revoke', {})
     check('토큰이 없을 때 무효화는 안내만', '발급된 토큰이 없습니다' in m.get(base).body
           and log_count('토큰 무효화: Made_1', 'ADMIN') == 1)
@@ -1346,7 +1384,8 @@ def stage8_users():
 
     # --- 잠금 ---
     r = m.post(base + '/lock', {})
-    check('잠금: 세션 종료, 로그인 불가', r.status == 303 and q1("SELECT IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no)
+    check('잠금: 세션 종료, 로그인 불가', r.status == 303 and r.location == base
+          and q1("SELECT IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no)
           == 'TRUE' and made.get('/').status == 303 and '잠긴 계정입니다' in login(Client(), 'made_1', 'made-pass-2').body)
     check('잠금 표시와 ADMIN 로그', 'gc-badge-danger">잠김<' in m.get(base).body and log_count('사용자 잠금: Made_1', 'ADMIN') == 1)
     r = m.post('/admin/users/%s/lock' % master_no, {})
@@ -1378,16 +1417,21 @@ def stage8_repos(made_no):
     check('관리 대상 저장소 준비', r.status == 303, r.status)
     repo_dir = os.path.join(GITCAFE_DIR, 'repos', 'Adm_Repo.git')
     r = m.get('/admin/repos')
-    check('저장소 목록: 모든 저장소, 이스케이프, 관리 링크', r.status == 200 and '관리 &lt;대상&gt;' in r.body
-          and 'href="/admin/repos/Adm_Repo"' in r.body and '바뀐이' in r.body
+    check('저장소 목록: 모든 저장소, 이스케이프, 누르면 관리 팝업', r.status == 200 and '관리 &lt;대상&gt;' in r.body
+          and '<a href="/admin/repos/Adm_Repo" data-dialog-link' in r.body and 'data-row-link' in r.body and '바뀐이' in r.body
           and 'href="/admin/repos" class="gc-active"' in r.body, r.status)
+    check('저장소 목록: 생성 버튼은 저장소 생성 화면 링크, 목록에서는 고칠 수 없음',
+          '<a class="gc-button gc-button-small" href="/repo/new">저장소 생성</a>' in r.body
+          and '<dialog id="gc-dialog-' not in r.body and '/owner"' not in r.body and '/delete"' not in r.body)
     for p in ['/admin/repos/no_such_repo', '/admin/repos/ab', '/admin/repos/a%2Fb']:
         check('없는 저장소 404: ' + p, m.get(p).status in (400, 404))
     base = '/admin/repos/Adm_Repo'
     r = m.get('/admin/repos/adm_repo')
-    check('저장소 관리 화면 (고유ID 대소문자 무시)', r.status == 200 and all(x in r.body for x in [
-        '관리 &lt;대상&gt;', '설명 &lt;i&gt;', 'action="%s/owner"' % base, 'action="%s/users/add"' % base,
-        'action="%s/delete"' % base, 'href="/repo/Adm_Repo"', 'href="/admin/users/%s"' % made_no]), r.status)
+    item = dialog_html(r.body)
+    check('저장소 관리 팝업 (고유ID 대소문자 무시, 자동으로 열림)', r.status == 200 and is_auto_dialog(item) and all(x in item for x in [
+        '>관리 &lt;대상&gt;</h2>', '설명 &lt;i&gt;', 'action="%s/owner"' % base, 'action="%s/users/add"' % base,
+        'action="%s/delete"' % base, 'href="/repo/Adm_Repo"', 'href="/admin/users/%s"' % made_no,
+        'data-dialog-return="/admin/repos"']) and 'data-row-link' in r.body, r.status)
 
     # --- 사용자 권한 ---
     for form, expect in [({'userId': '', 'permType': 'READ'}, '추가할 사용자의 ID'),
@@ -1396,17 +1440,21 @@ def stage8_repos(made_no):
                          ({'userId': MASTER_ID, 'permType': 'READ'}, '마스터 관리자는 이미'),
                          ({'userId': 'board_a', 'permType': 'OWNER'}, '권한 종류를 골라')]:
         r = m.post(base + '/users/add', form)
-        check('권한 추가 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+        item = dialog_html(r.body)
+        check('권한 추가 거부 (관리 팝업 안에 안내): ' + expect, r.status == 200 and expect in item and is_auto_dialog(item), r.status)
     r = m.post(base + '/users/add', {'userId': 'BOARD_A', 'permType': 'READ'})
     a_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'board_a'")
-    check('권한 추가', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'READ'
+    check('권한 추가 후 관리 팝업 주소로', r.status == 303 and r.location == base
+          and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'READ'
           and log_count('저장소 권한 추가: Adm_Repo / BOARD_A / 읽기 전용', 'ADMIN') == 1, r.status)
+    check('권한 추가 안내는 관리 팝업 안에', 'BOARD_A 사용자에게 읽기 전용 권한을 주었습니다' in dialog_html(m.get(base).body))
     r = m.post(base + '/users/add', {'userId': 'board_a', 'permType': 'PUSH'})
-    check('이미 있는 사용자 추가 거부', '이미 목록에 있는 사용자' in r.body)
+    check('이미 있는 사용자 추가 거부', '이미 목록에 있는 사용자' in dialog_html(r.body))
     r = m.post(base + '/users/update', {'userNo': a_no, 'permType': 'PUSH'})
-    check('권한 변경', r.status == 303 and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'PUSH')
-    r = m.get(base)
-    check('목록 화면의 권한 사용자 수, 상세 화면 표시', 'board_a' in r.body and 'value="PUSH" selected' in r.body
+    check('권한 변경', r.status == 303 and r.location == base
+          and q1("SELECT PERM_TYPE FROM GC_REPO_PERM WHERE USER_NO = %s" % a_no) == 'PUSH')
+    item = dialog_html(m.get(base).body)
+    check('목록 화면의 권한 사용자 수, 관리 팝업 표시', 'board_a' in item and 'value="PUSH" selected' in item
           and re.search(r'Adm_Repo</a></td>(?:(?!</tr>).)*gc-col-num">1<', m.get('/admin/repos').body, re.S) is not None)
     a = logged_in_client('board_a', 'board-a-pass')
     check('권한 받은 사용자의 저장소 접근', a.get('/repo/Adm_Repo').status == 200)
@@ -1419,22 +1467,26 @@ def stage8_repos(made_no):
     # --- 사용자 삭제: 소유 저장소가 있으면 거부 ---
     made_base = '/admin/users/%s' % made_no
     r = m.get(made_base)
-    check('소유 저장소 표시와 삭제 불가 안내', 'href="/admin/repos/Adm_Repo"' in r.body
-          and '소유한 저장소가 1개 있어 삭제할 수 없습니다' in r.body and ('action="%s/delete"' % made_base) not in r.body)
+    item = dialog_html(r.body)
+    check('소유 저장소 표시와 삭제 불가 안내', 'href="/admin/repos/Adm_Repo"' in item
+          and '소유한 저장소가 1개 있어 삭제할 수 없습니다' in item and ('action="%s/delete"' % made_base) not in r.body)
     r = m.post(made_base + '/delete', {})
-    check('소유 저장소가 있는 사용자 삭제 거부', r.status == 303 and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_NO = %s"
-                                                       % made_no) == '1' and '삭제할 수 없습니다' in m.get(r.location.split('#')[0]).body)
+    check('소유 저장소가 있는 사용자 삭제 거부 (관리 팝업 안에 안내)', r.status == 303 and r.location == made_base
+          and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_NO = %s" % made_no) == '1'
+          and '삭제할 수 없습니다' in dialog_html(m.get(r.location).body))
 
     # --- 소유자 변경 ---
     m.post(base + '/users/add', {'userId': 'board_a', 'permType': 'READ'})
     for form, expect in [({'ownerId': ''}, '새 소유자의 ID 를 입력해 주세요'), ({'ownerId': 'nobody_here'}, '인 사용자가 없습니다'),
                          ({'ownerId': 'MADE_1'}, '이미 이 저장소의 소유자')]:
         r = m.post(base + '/owner', form)
-        check('소유자 변경 거부: ' + expect, r.status == 200 and expect in r.body, r.status)
+        item = dialog_html(r.body)
+        check('소유자 변경 거부 (입력 값 유지): ' + expect, r.status == 200 and expect in item
+              and ('name="ownerId" value="%s"' % form['ownerId']) in item, r.status)
     r = m.post(base + '/owner', {'ownerId': 'board_a'}, csrf=False)
     check('CSRF 없는 소유자 변경은 403', r.status == 403)
     r = m.post(base + '/owner', {'ownerId': 'board_a'})
-    check('소유자 변경: 새 소유자의 권한 행은 지움', r.status == 303
+    check('소유자 변경: 새 소유자의 권한 행은 지움', r.status == 303 and r.location == base
           and q1("SELECT OWNER_NO FROM GC_REPO WHERE REPO_ID = 'Adm_Repo'") == a_no
           and q1("SELECT COUNT(*) FROM GC_REPO_PERM WHERE REPO_NO = %s" % REPO_SQL) == '0'
           and log_count('저장소 소유자 변경: Adm_Repo (바뀐이 → board_a)', 'ADMIN') == 1, r.status)
@@ -1447,8 +1499,11 @@ def stage8_repos(made_no):
     made.post('/me/token', {})
     update("INSERT INTO GC_REPO_PERM (REPO_NO, USER_NO, PERM_TYPE, CREATED_AT) SELECT REPO_NO, %s, 'READ', NOW()"
            " FROM GC_REPO WHERE REPO_ID = 'Adm_Repo'" % made_no)
-    r = m.get(made_base)
-    check('삭제 버튼과 확인 창', ('action="%s/delete"' % made_base) in r.body and 'data-confirm="사용자 Made_1 을(를) 삭제할까요?' in r.body)
+    item = dialog_html(m.get(base).body)
+    check('소유자 변경 안내와 새 소유자는 관리 팝업 안에', '소유자를 board_a 사용자로 바꿨습니다' in item
+          and ('href="/admin/users/%s"' % a_no) in item)
+    item = dialog_html(m.get(made_base).body)
+    check('삭제 버튼과 확인 창', ('action="%s/delete"' % made_base) in item and 'data-confirm="사용자 Made_1 을(를) 삭제할까요?' in item)
     r = m.post(made_base + '/delete', {})
     check('사용자 삭제: 토큰과 권한은 함께 삭제, 세션 종료', r.status == 303 and r.location == '/admin/users'
           and q1("SELECT COUNT(*) FROM GC_USER WHERE USER_NO = %s" % made_no) == '0'
@@ -1484,12 +1539,16 @@ def stage8_boards():
     free_no = q1("SELECT BOARD_NO FROM GC_BOARD WHERE IS_SYSTEM = FALSE ORDER BY BOARD_NO")
     max_sort = int(q1("SELECT MAX(SORT_ORDER) FROM GC_BOARD"))
     r = m.get('/admin/boards')
-    check('게시판 목록: 설정 칸, 시스템 게시판 표시, 삭제는 일반 게시판만', r.status == 200
-          and ('action="/admin/boards/%s/edit"' % notice_no) in r.body and ('action="/admin/boards/%s/edit"' % free_no) in r.body
-          and '시스템 게시판</span>' in r.body and ('action="/admin/boards/%s/delete"' % notice_no) not in r.body
-          and ('action="/admin/boards/%s/delete"' % free_no) in r.body
+    create = dialog_html(r.body, 'gc-dialog-create')
+    check('게시판 목록: 시스템 게시판 표시, 글 등록 권한, 누르면 설정 팝업', r.status == 200
+          and ('<a href="/admin/boards/%s" data-dialog-link' % notice_no) in r.body
+          and ('<a href="/admin/boards/%s" data-dialog-link' % free_no) in r.body and 'data-row-link' in r.body
+          and '시스템 게시판</span>' in r.body and 'gc-badge-warn">관리자만<' in r.body and 'gc-badge-muted">모든 사용자<' in r.body
           and 'href="/admin/boards" class="gc-active"' in r.body, r.status)
-    check('신설 칸의 표시 순서 기본값은 가장 큰 값 + 1', ('name="sortOrder" value="%d"' % (max_sort + 1)) in r.body)
+    check('게시판 목록: 목록에서는 고칠 수 없고 신설 폼은 닫힌 팝업 안에만', '/edit"' not in r.body and '/delete"' not in r.body
+          and 'data-dialog-open="gc-dialog-create"' in r.body and 'action="/admin/boards/new"' in create
+          and r.body.count('action="/admin/boards/new"') == 1 and not is_auto_dialog(create) and 'id="gc-dialog-item"' not in r.body)
+    check('신설 칸의 표시 순서 기본값은 가장 큰 값 + 1', ('name="sortOrder" value="%d"' % (max_sort + 1)) in create)
     boards = q1("SELECT COUNT(*) FROM GC_BOARD")
     for form, expect in [({'name': '', 'sortOrder': '1'}, '게시판 이름은 1자 이상'),
                          ({'name': '   ', 'sortOrder': '1'}, '게시판 이름은 1자 이상'),
@@ -1498,11 +1557,14 @@ def stage8_boards():
                          ({'name': '이름', 'sortOrder': '-1'}, '표시 순서는 0 이상'),
                          ({'name': '이름', 'sortOrder': '10000'}, '표시 순서는 0 이상')]:
         r = m.post('/admin/boards/new', form)
-        check('게시판 신설 거부: ' + expect, r.status == 200 and expect in r.body and 'gc-alert-error' in r.body, r.status)
+        create = dialog_html(r.body, 'gc-dialog-create')
+        check('게시판 신설 거부 (신설 팝업이 열린 채 안내): ' + expect, r.status == 200 and expect in create
+              and 'gc-alert-error' in create and is_auto_dialog(create), r.status)
     check('거부된 게시판은 만들어지지 않음', q1("SELECT COUNT(*) FROM GC_BOARD") == boards)
     r = m.post('/admin/boards/new', {'name': '<b>x</b>', 'sortOrder': 'abc', 'adminOnly': '1'})
-    check('거부 후 입력 값 이스케이프, 체크 유지', 'value="&lt;b&gt;x&lt;/b&gt;"' in r.body and 'value="abc"' in r.body
-          and 'name="adminOnly" value="1" checked> 관리자만 글을' in r.body)
+    create = dialog_html(r.body, 'gc-dialog-create')
+    check('거부 후 입력 값 이스케이프, 체크 유지', 'value="&lt;b&gt;x&lt;/b&gt;"' in create and 'value="abc"' in create
+          and 'name="adminOnly" value="1" checked> 관리자만 글을' in create)
     check('CSRF 없는 게시판 신설은 403', m.post('/admin/boards/new', {'name': 'x', 'sortOrder': '1'}, csrf=False).status == 403)
 
     r = m.post('/admin/boards/new', {'name': '<질문> 게시판', 'sortOrder': '0', 'adminOnly': '1'})
@@ -1519,17 +1581,41 @@ def stage8_boards():
     check('관리자만 등록 게시판: 일반 사용자 글쓰기 불가', r.status == 200 and '/new">글쓰기' not in r.body
           and a.post('/board/%s/new' % new_no, {'title': 't', 'content': 'c'}).status == 403)
 
-    edit = '/admin/boards/%s/edit' % new_no
+    board_base = '/admin/boards/%s' % new_no
+    r = m.get(board_base)
+    item = dialog_html(r.body)
+    check('게시판 설정 팝업 (자동으로 열림): 이름, 표시 순서, 관리자만 등록, 게시글 수, 삭제', r.status == 200 and is_auto_dialog(item)
+          and all(x in item for x in ['>&lt;질문&gt; 게시판</h2>', 'action="%s/edit"' % board_base, 'value="&lt;질문&gt; 게시판"',
+                                      'name="sortOrder" value="0"', 'name="adminOnly" value="1" checked', '게시글 0개',
+                                      'href="/board/%s"' % new_no, 'action="%s/delete"' % board_base,
+                                      'data-dialog-return="/admin/boards"'])
+          and 'data-row-link' in r.body and not is_auto_dialog(dialog_html(r.body, 'gc-dialog-create')), r.status)
+    item = dialog_html(m.get('/admin/boards/%s' % notice_no).body)
+    check('시스템 게시판 설정 팝업: 고칠 수는 있고 삭제 버튼 대신 안내', ('action="/admin/boards/%s/edit"' % notice_no) in item
+          and '/delete"' not in item and '시스템 게시판</span></h2>' in item and '로그인 직후 화면에 쓰이므로 삭제할 수 없습니다' in item)
+    for p in ['/admin/boards/999999', '/admin/boards/abc', '/admin/boards/0']:
+        check('없는 게시판 설정 팝업 404: ' + p, m.get(p).status == 404)
+
+    edit = board_base + '/edit'
     r = m.post(edit, {'name': '', 'sortOrder': '1'})
-    check('설정 변경 거부: 빈 이름', r.status == 200 and '저장하지 못했습니다' in r.body and '게시판 이름은 1자 이상' in r.body)
-    r = m.post(edit, {'name': '질문', 'sortOrder': '99999'})
-    check('설정 변경 거부: 표시 순서 범위', r.status == 200 and '표시 순서는 0 이상' in r.body
+    item = dialog_html(r.body)
+    check('설정 변경 거부 (설정 팝업 안에 안내): 빈 이름', r.status == 200 and is_auto_dialog(item)
+          and '게시판 이름은 1자 이상' in item and 'gc-alert-error' in item)
+    r = m.post(edit, {'name': '<질문>', 'sortOrder': '99999'})
+    item = dialog_html(r.body)
+    check('설정 변경 거부: 표시 순서 범위 (입력 값 유지)', r.status == 200 and '표시 순서는 0 이상' in item
+          and 'value="&lt;질문&gt;"' in item and 'name="sortOrder" value="99999"' in item
+          and 'name="adminOnly" value="1">' in item and '>&lt;질문&gt; 게시판</h2>' in item
           and q1("SELECT NAME FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '<질문> 게시판')
     r = m.post(edit, {'name': ' 질문 ', 'sortOrder': '5'})
-    check('설정 변경: 이름, 표시 순서, 관리자만 등록 해제', r.status == 303
+    check('설정 변경: 이름, 표시 순서, 관리자만 등록 해제 후 설정 팝업 주소로', r.status == 303 and r.location == board_base
           and q("SELECT NAME, SORT_ORDER, ADMIN_ONLY_WRITE FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '질문\t5\tFALSE\n'
           and log_count("게시판 설정 변경: #%s 이름 '<질문> 게시판' → '질문', 표시 순서 0 → 5, 관리자만 등록 예 → 아니오"
                         % new_no, 'ADMIN') == 1, r.status)
+    r = m.get(board_base)
+    item = dialog_html(r.body)
+    check('저장 안내는 다시 열린 설정 팝업 안에, 목록에도 반영', "게시판 &#39;질문&#39; 의 설정을 저장했습니다" in item
+          and 'value="질문"' in item and ('<a href="%s" data-dialog-link aria-haspopup="dialog">질문</a>' % board_base) in r.body)
     r = a.post('/board/%s/new' % new_no, {'title': '질문 있어요', 'content': '내용'})
     check('관리자만 등록을 풀면 일반 사용자도 글쓰기', r.status == 303, r.status)
     a.post('/board/%s/new' % new_no, {'title': '질문 둘', 'content': '내용'})
@@ -1537,22 +1623,30 @@ def stage8_boards():
     r = m.post('/admin/boards/%s/edit' % notice_no, {'name': '알림', 'sortOrder': '1', 'adminOnly': '1'})
     check('시스템 게시판도 이름 변경 가능', r.status == 303 and q1("SELECT NAME FROM GC_BOARD WHERE BOARD_NO = %s" % notice_no) == '알림')
     m.post('/admin/boards/%s/edit' % notice_no, {'name': '공지사항', 'sortOrder': '1', 'adminOnly': '1'})
+    m.get('/admin/boards/%s' % notice_no)
     r = m.post('/admin/boards/%s/delete' % notice_no, {})
-    check('시스템 게시판은 삭제 거부', r.status == 303 and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % notice_no) == '1'
-          and '삭제할 수 없습니다' in m.get('/admin/boards').body, r.status)
+    check('시스템 게시판은 삭제 거부 (설정 팝업 안에 안내)', r.status == 303 and r.location == '/admin/boards/%s' % notice_no
+          and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % notice_no) == '1'
+          and '삭제할 수 없습니다' in dialog_html(m.get(r.location).body), r.status)
 
-    r = m.get('/admin/boards')
-    check('삭제 확인 창에 게시글 수', 'data-confirm="게시판 &#39;질문&#39; 과(와) 게시글 2개를 모두 삭제할까요?' in r.body)
+    item = dialog_html(m.get(board_base).body)
+    check('삭제 확인 창에 게시글 수', 'data-confirm="게시판 &#39;질문&#39; 과(와) 게시글 2개를 모두 삭제할까요?' in item
+          and '게시글 2개' in item)
     check('CSRF 없는 게시판 삭제는 403', m.post('/admin/boards/%s/delete' % new_no, {}, csrf=False).status == 403)
     r = m.post('/admin/boards/%s/delete' % new_no, {})
-    check('게시판 삭제: 게시글도 함께 삭제', r.status == 303 and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '0'
+    check('게시판 삭제: 게시글도 함께 삭제, 목록으로', r.status == 303 and r.location == '/admin/boards'
+          and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % new_no) == '0'
           and q1("SELECT COUNT(*) FROM GC_POST WHERE BOARD_NO = %s" % new_no) == '0'
           and log_count('게시판 삭제: 질문(#%s), 게시글 2개 함께 삭제' % new_no, 'ADMIN') == 1, r.status)
+    r = m.get('/admin/boards')
+    check('삭제 안내는 목록 위에, 팝업은 닫힘', "게시판 &#39;질문&#39; 과(와) 게시글 2개를 삭제했습니다" in r.body
+          and 'id="gc-dialog-item"' not in r.body and m.get(board_base).status == 404)
     check('삭제한 게시판은 404, 메뉴에서 빠짐', a.get('/board/%s' % new_no).status == 404
           and ('href="/board/%s"' % new_no) not in a.get('/').body)
     for p in ['/admin/boards/999999/edit', '/admin/boards/abc/delete']:
         check('없는 게시판 관리 요청 404: ' + p, m.post(p, {'name': 'x', 'sortOrder': '1'}).status == 404)
     check('일반 사용자의 게시판 관리 요청은 403', a.get('/admin/boards').status == 403
+          and a.get('/admin/boards/%s' % free_no).status == 403
           and a.post('/admin/boards/new', {'name': 'x', 'sortOrder': '1'}).status == 403
           and a.post('/admin/boards/%s/delete' % free_no, {}).status == 403
           and q1("SELECT COUNT(*) FROM GC_BOARD WHERE BOARD_NO = %s" % free_no) == '1')
@@ -1852,7 +1946,8 @@ def stage_i18n_sweep():
              '/repo/i18n_repo/blob/bin.dat', '/repo/i18n_repo/blob/big.txt', '/repo/i18n_repo/blob/empty.txt',
              '/repo/i18n_repo/settings/users', '/repo/i18n_repo/settings/delete', '/board/%s' % notice_no,
              '/admin/users', '/admin/users/%s' % master_no, '/admin/users/%s' % a_no, '/admin/repos', '/admin/repos/i18n_repo',
-             '/admin/boards', '/admin/settings', '/admin/logs', '/admin/logs/%s' % log_no, '/admin/logs?from=bad&to=2026-99-99']
+             '/admin/boards', '/admin/boards/%s' % notice_no, '/admin/settings', '/admin/logs', '/admin/logs/%s' % log_no,
+             '/admin/logs?from=bad&to=2026-99-99']
     for p in pages:
         r = m.get(p)
         left = hangul_left(r.body, with_logs if p.startswith('/admin/logs') else allowed)
@@ -1876,6 +1971,7 @@ def stage_i18n_sweep():
              (m, '/admin/users/%s/password' % a_no, {'newPassword': 'short', 'newPasswordConfirm': 'short'}),
              (m, '/admin/repos/i18n_repo/owner', {'ownerId': 'nobody_here'}),
              (m, '/admin/boards/new', {'name': '', 'sortOrder': 'x'}),
+             (m, '/admin/boards/%s/edit' % notice_no, {'name': '', 'sortOrder': '1'}),
              (m, '/admin/settings', {'login.fail.max.count': '0'}),
              (m, '/admin/settings/server', {'port': '0', 'bind': '0.0.0.0'})]
     for client, path, form in posts:
@@ -1886,6 +1982,10 @@ def stage_i18n_sweep():
     update("DELETE FROM GC_LOGIN_FAIL")
 
     for path, form, after in [('/admin/boards/new', {'name': 'tmp board', 'sortOrder': '50'}, '/admin/boards'),
+                              ('/admin/boards/%s/edit' % notice_no,
+                               {'name': q1("SELECT NAME FROM GC_BOARD WHERE IS_SYSTEM = TRUE"), 'adminOnly': '1',
+                                'sortOrder': q1("SELECT SORT_ORDER FROM GC_BOARD WHERE IS_SYSTEM = TRUE")},
+                               '/admin/boards/%s' % notice_no),
                               ('/admin/users/%s/lock' % a_no, {}, '/admin/users/%s' % a_no),
                               ('/admin/users/%s/unlock' % a_no, {}, '/admin/users/%s' % a_no),
                               ('/repo/i18n_repo/settings/users/update', {'userNo': a_no, 'permType': 'PUSH'},

@@ -32,9 +32,9 @@ import org.duckdns.hjow.gitcafe.web.view.Values;
  *
  * <p>등록</p>
  * <ul>
- *   <li>GET /admin/users : 사용자 목록과 생성 칸 ({@link #list})</li>
- *   <li>POST /admin/users/new : 사용자 생성 ({@link #create})</li>
- *   <li>GET /admin/users/{userNo} : 사용자 한 명의 관리 화면 ({@link #detail})</li>
+ *   <li>GET /admin/users : 사용자 목록. 생성 폼은 생성 버튼으로 여는 레이어 팝업에 있다. ({@link #list})</li>
+ *   <li>POST /admin/users/new : 사용자 생성 ({@link #create}). 입력 오류이면 생성 팝업이 열린 목록을 다시 그린다.</li>
+ *   <li>GET /admin/users/{userNo} : 목록과 사용자 한 명의 관리 팝업 ({@link #detail}). 목록에서 사용자를 누르면 이 팝업이 열린다.</li>
  *   <li>POST /admin/users/{userNo}/profile : 닉네임, 이메일 저장 ({@link #updateProfile})</li>
  *   <li>POST /admin/users/{userNo}/password : 비밀번호 변경 (현재 비밀번호 확인 없음) ({@link #changePassword})</li>
  *   <li>POST /admin/users/{userNo}/token/revoke : git 토큰 무효화 ({@link #revokeToken})</li>
@@ -45,6 +45,9 @@ import org.duckdns.hjow.gitcafe.web.view.Values;
  * <p>규칙 (PROGRESS.md 2.4 절): 마스터 관리자는 잠그거나 지울 수 없고 닉네임(MASTER)도 바꿀 수 없다.
  * 소유한 저장소가 있는 사용자는 지울 수 없다. 잠그거나 지우거나 비밀번호를 바꾸면 그 사용자의 웹 세션을 끊는다.
  * 모든 변경은 ADMIN 로그에 남기며 비밀번호와 토큰 값은 기록하지 않는다.</p>
+ *
+ * <p>팝업 (PROGRESS.md 2.17 절): 관리 팝업 안의 작업이 끝나면 사용자 주소로 보내 팝업을 다시 열고 안내 문구를 팝업 안에 보여준다.
+ * 생성과 삭제가 끝나면 목록으로 보낸다. 입력 오류는 응답으로 바로 그린 팝업 안에 보여준다.</p>
  */
 public final class AdminUserHandler {
 
@@ -54,7 +57,10 @@ public final class AdminUserHandler {
     /** 사용자 목록 화면 템플릿. */
     private static final String LIST_TEMPLATE = "admin-users.html";
 
-    /** 사용자 관리 화면 템플릿. */
+    /** 생성 팝업 본문 템플릿. */
+    private static final String CREATE_TEMPLATE = "admin-user-new.html";
+
+    /** 관리 팝업 본문 템플릿. */
     private static final String DETAIL_TEMPLATE = "admin-user.html";
 
     /** 화면 제목의 문구 키. */
@@ -101,7 +107,7 @@ public final class AdminUserHandler {
      */
     public void list(HttpRequest request, HttpResponse response) throws Exception {
         AdminPages.requireMaster(request);
-        renderList(request, response, null, "", "", "");
+        renderList(request, response, createDialog(request, null, "", "", "", false), "");
     }
 
     /**
@@ -159,16 +165,16 @@ public final class AdminUserHandler {
             }
         }
         if (error != null) {
-            renderList(request, response, error, userId, nickname, email);
+            renderList(request, response, createDialog(request, error, userId, nickname, email, true), "");
             return;
         }
         AdminPages.log(context, request, "사용자 생성: " + userId + " (닉네임: " + nickname + ")");
         Web.flash(request, false, Web.t(request, "admin.users.flash.created", userId));
-        response.redirect(userUrl(userNo));
+        response.redirect(PATH);
     }
 
     /**
-     * 사용자 한 명의 관리 화면을 보낸다. (GET /admin/users/{userNo})
+     * 사용자 목록과 그 사용자의 관리 팝업을 보낸다. 팝업은 화면을 열자마자 열린다. (GET /admin/users/{userNo})
      *
      * @param request  요청
      * @param response 응답
@@ -265,7 +271,7 @@ public final class AdminUserHandler {
         Web.flash(request, false, Web.t(request, "admin.users.flash.passwordChanged")
                 + (closed > 0 ? " " + Web.t(request, "admin.users.flash.sessionsClosed", closed) : "")
                 + (revoked ? " " + Web.t(request, "admin.users.flash.tokenRevokedToo") : ""));
-        response.redirect(userUrl(target.getUserNo()) + "#password");
+        response.redirect(userUrl(target.getUserNo()));
     }
 
     /**
@@ -287,7 +293,7 @@ public final class AdminUserHandler {
         } else {
             Web.flash(request, true, Web.t(request, "admin.users.flash.noToken"));
         }
-        response.redirect(userUrl(target.getUserNo()) + "#token");
+        response.redirect(userUrl(target.getUserNo()));
     }
 
     /**
@@ -349,7 +355,7 @@ public final class AdminUserHandler {
         }
         if (owned > 0) {
             Web.flash(request, true, ownedRepoMessage(request, owned));
-            response.redirect(userUrl(target.getUserNo()) + "#delete");
+            response.redirect(userUrl(target.getUserNo()));
             return;
         }
         context.getSessionManager().invalidateUser(target.getUserNo(), null);
@@ -375,7 +381,7 @@ public final class AdminUserHandler {
         final User target = loadUser(request);
         if (target.isMaster()) {
             Web.flash(request, true, Web.t(request, MASTER_NO_LOCK));
-            response.redirect(userUrl(target.getUserNo()) + "#lock");
+            response.redirect(userUrl(target.getUserNo()));
             return;
         }
         context.getDatabase().execute(conn -> Boolean.valueOf(UserDao.setLocked(conn, target.getUserNo(), locked)));
@@ -387,7 +393,7 @@ public final class AdminUserHandler {
             AdminPages.log(context, request, "사용자 잠금 해제: " + target.getUserId());
             Web.flash(request, false, Web.t(request, "admin.users.flash.unlocked"));
         }
-        response.redirect(userUrl(target.getUserNo()) + "#lock");
+        response.redirect(userUrl(target.getUserNo()));
     }
 
     /**
@@ -428,18 +434,16 @@ public final class AdminUserHandler {
     }
 
     /**
-     * 사용자 목록 화면을 보낸다.
+     * 사용자 목록 화면을 보낸다. 생성 팝업과 (있으면) 관리 팝업을 함께 넣는다.
      *
-     * @param request  요청
-     * @param response 응답
-     * @param error    생성 칸에 보여줄 오류 문구. 없으면 null.
-     * @param userId   생성 칸에 다시 채울 ID
-     * @param nickname 생성 칸에 다시 채울 닉네임
-     * @param email    생성 칸에 다시 채울 이메일
+     * @param request      요청
+     * @param response     응답
+     * @param createDialog 생성 팝업 HTML ({@link #createDialog})
+     * @param itemDialog   관리 팝업 HTML. 없으면 빈 문자열.
      * @throws Exception 처리 중 오류가 난 경우
      */
-    private void renderList(HttpRequest request, HttpResponse response, String error, String userId, String nickname,
-            String email) throws Exception {
+    private void renderList(HttpRequest request, HttpResponse response, String createDialog, String itemDialog)
+            throws Exception {
         Database db = context.getDatabase();
         List<User> users = db.execute(UserDao::listAll);
         Set<Long> withToken = db.execute(TokenDao::listUserNos);
@@ -455,8 +459,9 @@ public final class AdminUserHandler {
                 .append("</th></tr></thead><tbody>");
         for (User user : users) {
             Integer repoCount = owned.get(Long.valueOf(user.getUserNo()));
-            sb.append("<tr><td><a href=\"").append(userUrl(user.getUserNo())).append("\">").append(Html.escape(user.getUserId()))
-                    .append("</a></td><td>").append(Html.escape(user.getNickname())).append("</td><td>")
+            sb.append(AdminPages.rowStart()).append("<td>")
+                    .append(AdminPages.itemLink(userUrl(user.getUserNo()), Html.escape(user.getUserId())))
+                    .append("</td><td>").append(Html.escape(user.getNickname())).append("</td><td>")
                     .append(Html.escape(user.getEmail() == null ? "" : user.getEmail())).append("</td><td>")
                     .append(statusBadges(request, user)).append("</td><td>")
                     .append(withToken.contains(Long.valueOf(user.getUserNo()))
@@ -468,18 +473,40 @@ public final class AdminUserHandler {
         }
         sb.append("</tbody></table>");
         String content = Template.load(LIST_TEMPLATE).render(Values.of(
-                "count", Web.t(request, "admin.users.count", users.size()),
+                "head", AdminPages.listHead(request, Web.t(request, "admin.users.listTitle"),
+                        Web.t(request, "admin.users.count", users.size()),
+                        AdminPages.createButton(request, "admin.users.create.title")),
                 "table", sb.toString(),
+                "createDialog", createDialog,
+                "itemDialog", itemDialog), Web.lang(request));
+        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", content);
+    }
+
+    /**
+     * 사용자 생성 팝업 HTML 을 만든다.
+     *
+     * @param request  요청
+     * @param error    팝업에 보여줄 오류 문구. 없으면 null.
+     * @param userId   다시 채울 ID
+     * @param nickname 다시 채울 닉네임
+     * @param email    다시 채울 이메일
+     * @param autoOpen 화면을 열자마자 팝업을 열지 여부 (입력 오류로 다시 그릴 때 true)
+     * @return 팝업 HTML
+     */
+    private static String createDialog(HttpRequest request, String error, String userId, String nickname, String email,
+            boolean autoOpen) {
+        String body = Template.load(CREATE_TEMPLATE).render(Values.of(
                 "formAlert", Layout.alert(true, error),
                 "csrf", Web.csrfToken(request),
                 "userId", userId,
                 "nickname", nickname,
                 "email", email), Web.lang(request));
-        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE), "", content);
+        return AdminPages.dialog(request, AdminPages.CREATE_DIALOG_ID, AdminPages.t(request, "admin.users.create.title"),
+                PATH, autoOpen, body);
     }
 
     /**
-     * 사용자 한 명의 관리 화면을 보낸다.
+     * 사용자 목록과 그 사용자의 관리 팝업(자동으로 열림)을 보낸다. 세션의 안내 문구는 팝업 안에 보여준다.
      *
      * @param request       요청
      * @param response      응답
@@ -567,11 +594,10 @@ public final class AdminUserHandler {
                     .append(AdminPages.t(request, "admin.users.delete.submit")).append("</button></form>");
         }
 
-        String content = Template.load(DETAIL_TEMPLATE).render(Values.of(
-                "userId", target.getUserId(),
-                "badges", statusBadges(request, target),
+        String body = Template.load(DETAIL_TEMPLATE).render(Values.of(
                 "createdAt", Dates.format(target.getCreatedAt()),
                 "updatedAt", Dates.format(target.getUpdatedAt()),
+                "flash", Layout.takeFlash(request),
                 "profileAlert", Layout.alert(true, profileError),
                 "passwordSection", passwordSection(request, target, base, csrf, passwordError),
                 "base", base,
@@ -584,7 +610,9 @@ public final class AdminUserHandler {
                 "lockSection", lockSection.toString(),
                 "repoSection", repoSection.toString(),
                 "deleteSection", deleteSection.toString()), Web.lang(request));
-        AdminPages.render(layout, request, response, PATH, Web.t(request, TITLE) + " - " + target.getUserId(), "", content);
+        String itemDialog = AdminPages.dialog(request, AdminPages.ITEM_DIALOG_ID,
+                Html.escape(target.getUserId()) + " " + statusBadges(request, target), PATH, true, body);
+        renderList(request, response, createDialog(request, null, "", "", "", false), itemDialog);
     }
 
     /**

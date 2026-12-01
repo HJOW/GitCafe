@@ -7,6 +7,12 @@
  * - data-copy="요소id" 가 붙은 버튼을 누르면 그 요소의 글자를 클립보드에 복사한다.
  * - 상단 바의 언어 선택(#gc-lang-select)을 바꾸면 localStorage(gitcafe.lang)에 저장하고, 서버가 읽을 수 있게
  *   같은 값을 GCLANG 쿠키에 넣은 뒤 화면을 다시 연다. 쿠키가 없어졌으면 localStorage 의 값으로 다시 넣는다.
+ * - 관리 화면의 레이어 팝업(dialog.gc-dialog)
+ *   - data-dialog-open="요소id" 버튼을 누르면 그 팝업을 연다. (생성 팝업)
+ *   - data-dialog-auto 가 붙은 팝업은 화면을 열자마자 연다. (항목 주소로 들어온 화면, 입력 오류로 다시 그린 화면)
+ *   - data-dialog-link 링크나 data-row-link 줄을 누르면 링크 주소의 화면을 받아 그 안의 자동으로 열리는 팝업만 꺼내
+ *     같은 id 의 팝업과 바꾸고 연다. 받지 못하면 그 주소로 이동한다. (그 주소의 화면도 같은 팝업이 열린 목록이다)
+ *   - 팝업을 닫으면 주소 표시줄과 언어를 바꿀 때 다시 열 주소를 data-dialog-return 의 목록 주소로 바꾼다.
  */
 (function () {
   'use strict';
@@ -90,10 +96,15 @@
     return readLangCookie() === lang;
   }
 
+  // 이 서버 안의 주소(/ 로 시작하고 // 로 시작하지 않음)인지 확인한다.
+  function isLocalPath(url) {
+    return typeof url === 'string' && url.charAt(0) === '/' && url.charAt(1) !== '/';
+  }
+
   // 서버가 알려 준 주소(이 서버 안의 주소)를 GET 으로 다시 연다.
   function reloadInLanguage() {
     var url = document.documentElement.getAttribute('data-reload-url') || '/';
-    if (url.charAt(0) !== '/' || url.charAt(1) === '/') {
+    if (!isLocalPath(url)) {
       url = '/';
     }
     window.location.assign(url);
@@ -166,6 +177,106 @@
     if (event.key === 'Escape') {
       closeMenus(null);
     }
+  });
+
+  // 주소 표시줄과 언어를 바꿀 때 다시 열 주소를 바꾼다. 화면을 다시 읽지는 않는다.
+  function setCurrentUrl(url) {
+    if (!isLocalPath(url)) {
+      return;
+    }
+    try {
+      window.history.replaceState(null, '', url);
+    } catch (e) {
+      return;
+    }
+    document.documentElement.setAttribute('data-reload-url', url);
+  }
+
+  // 레이어 팝업을 연다. (다른 화면 요소를 누를 수 없는 modal 방식)
+  function openDialog(dialog) {
+    if (dialog.open) {
+      return;
+    }
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute('open', '');
+    }
+  }
+
+  // 항목 주소의 화면을 받아 그 안의 자동으로 열리는 팝업을 꺼내 연다. 받지 못하면 그 주소로 이동한다.
+  function loadDialog(url) {
+    if (!isLocalPath(url) || !window.fetch || !window.DOMParser) {
+      window.location.assign(url);
+      return;
+    }
+    window.fetch(url, { credentials: 'same-origin' }).then(function (response) {
+      // 로그인이 풀려 다른 화면으로 넘어간 경우도 이동으로 처리한다.
+      if (!response.ok || response.redirected) {
+        throw new Error('HTTP ' + response.status);
+      }
+      return response.text();
+    }).then(function (html) {
+      var source = new DOMParser().parseFromString(html, 'text/html').querySelector('dialog.gc-dialog[data-dialog-auto]');
+      if (!source) {
+        throw new Error('no dialog');
+      }
+      var dialog = document.importNode(source, true);
+      var old = dialog.id ? document.getElementById(dialog.id) : null;
+      if (old && old.parentNode) {
+        old.parentNode.replaceChild(dialog, old);
+      } else {
+        document.body.appendChild(dialog);
+      }
+      setCurrentUrl(url);
+      openDialog(dialog);
+    }).catch(function () {
+      window.location.assign(url);
+    });
+  }
+
+  var autoDialog = document.querySelector('dialog.gc-dialog[data-dialog-auto]');
+  if (autoDialog) {
+    openDialog(autoDialog);
+  }
+
+  // 팝업을 닫으면 주소를 목록 주소로 되돌린다. (close 이벤트는 위로 전달되지 않으므로 capture 단계에서 받는다)
+  document.addEventListener('close', function (event) {
+    var dialog = event.target;
+    if (dialog && dialog.classList && dialog.classList.contains('gc-dialog')) {
+      setCurrentUrl(dialog.getAttribute('data-dialog-return'));
+    }
+  }, true);
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey
+        || event.altKey || !target || !target.closest) {
+      return;
+    }
+    var opener = target.closest('[data-dialog-open]');
+    if (opener) {
+      var dialog = document.getElementById(opener.getAttribute('data-dialog-open'));
+      if (dialog) {
+        event.preventDefault();
+        openDialog(dialog);
+      }
+      return;
+    }
+    var link = target.closest('a[data-dialog-link]');
+    if (!link) {
+      // 줄의 빈 곳을 눌러도 그 줄의 항목을 연다. 줄 안의 다른 링크나 입력칸은 원래대로 동작한다.
+      var row = target.closest('[data-row-link]');
+      if (!row || target.closest('a, button, input, select, textarea, label, summary')) {
+        return;
+      }
+      link = row.querySelector('a[data-dialog-link]');
+      if (!link) {
+        return;
+      }
+    }
+    event.preventDefault();
+    loadDialog(link.getAttribute('href'));
   });
 
   // 글자를 클립보드에 복사한다. 보안 연결(https, localhost)이 아니면 navigator.clipboard 를 쓸 수 없으므로 옛 방식으로 복사한다.

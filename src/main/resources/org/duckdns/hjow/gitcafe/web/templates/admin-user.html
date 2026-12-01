@@ -1,7 +1,7 @@
-<p class="gc-small"><a href="/admin/users">{{#admin.users.backToList}}</a></p>
-<section class="gc-card" id="profile">
-  <h2 class="gc-title-line">{{userId}} {{{badges}}}</h2>
-  <p class="gc-muted gc-small">{{#admin.users.createdAt}} {{createdAt}} · {{#admin.users.updatedAt}} {{updatedAt}}</p>
+<p class="gc-muted gc-small">{{#admin.users.createdAt}} {{createdAt}} · {{#admin.users.updatedAt}} {{updatedAt}}</p>
+{{{flash}}}
+<section class="gc-card">
+  <h2>{{#admin.users.profile.title}}</h2>
   {{{profileAlert}}}
   <form method="post" action="{{base}}/profile" class="gc-form">
     <input type="hidden" name="_csrf" value="{{csrf}}">
@@ -17,27 +17,27 @@
   </form>
 </section>
 
-<section class="gc-card" id="password">
+<section class="gc-card">
   <h2>{{#admin.users.password.title}}</h2>
   {{{passwordSection}}}
 </section>
 
-<section class="gc-card" id="token">
+<section class="gc-card">
   <h2>{{#admin.users.token.title}}</h2>
   {{{tokenSection}}}
 </section>
 
-<section class="gc-card" id="lock">
+<section class="gc-card">
   <h2>{{#admin.users.lock.title}}</h2>
   {{{lockSection}}}
 </section>
 
-<section class="gc-card" id="repos">
+<section class="gc-card">
   <h2>{{#admin.users.repos.title}}</h2>
   {{{repoSection}}}
 </section>
 
-<section class="gc-card gc-danger-zone" id="delete">
+<section class="gc-card gc-danger-zone">
   <h2>{{#admin.users.delete.title}}</h2>
   {{{deleteSection}}}
 </section>

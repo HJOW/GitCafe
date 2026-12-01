@@ -416,6 +416,8 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 코드에 이미 반영되어 있다.
 
 ### 공통
+* **단계 12 에서 사용자/저장소/게시판 관리의 생성과 수정을 레이어 팝업으로 옮겼다. (2.17 절)** 아래의 "사용자 화면", "저장소 화면" 은
+  지금은 목록 위에 뜨는 관리 팝업이고, 게시판 관리의 목록 안 설정 칸은 없어지고 설정 팝업이 되었다.
 * 관리 화면은 왼쪽에 관리 메뉴 5개를 두는 틀(`admin.html`, `AdminPages`)을 쓴다. `/admin` 은 `/admin/users` 로 보낸다.
 * 모든 관리 핸들러는 `AdminFilter` 와 별도로 `Web.requireMaster` 로 한 번 더 확인한다.
 * 삭제, 잠금, 토큰 무효화, 소유자 변경, 권한 철회는 확인 창(`data-confirm`)을 거친다.
@@ -571,6 +573,48 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   `License` 버튼은 `dialog` 를 열고 선택한 라이선스 원문을 JAR 리소스에서 불러온다.
   JGit 고지의 HTML 은 텍스트로 표시한다. 목록 밖의 리소스 요청은 404 로 응답한다.
 
+## 2.17 관리 화면의 레이어 팝업 (1.9 절, 단계 12)
+코드에 이미 반영되어 있다.
+
+### 방식
+* 팝업은 HTML `dialog` 요소이고 `showModal()` 로 연다. (뒤 화면은 누를 수 없고 Esc 로 닫힌다) 서버가 목록 화면에 팝업 HTML 까지 그려 보내고,
+  `gitcafe.js` 가 열고 닫는다. 인라인 스크립트를 쓰지 않으므로 CSP(2.7 절)는 그대로이다. **스크립트가 꺼져 있으면 팝업이 열리지 않는다.**
+* 팝업 HTML 은 `AdminPages.dialog` 로 만든다. 제목 줄(제목, 닫기 버튼)은 내용을 내려도 위에 남는다. 팝업 안의 구역(`gc-card`)은 카드 대신 구분선으로 그린다.
+  * 생성 팝업 id: `gc-dialog-create`. 목록 화면에 닫힌 채 들어 있고 생성 버튼(`data-dialog-open`)이 연다.
+  * 항목 팝업 id: `gc-dialog-item`. 사용자, 저장소, 게시판 하나를 관리하는 팝업이다.
+* **항목 주소** `/admin/users/{일련번호}`, `/admin/repos/{고유ID}`, `/admin/boards/{게시판번호}`(GET, 단계 12 에서 추가)는
+  "목록 + 자동으로 열리는(`data-dialog-auto`) 항목 팝업" 을 그린다. 주소를 직접 열거나 새로 고쳐도 같은 팝업이 열린다.
+* 목록의 각 줄(`data-row-link`)과 첫 칸의 링크(`data-dialog-link`)를 누르면, 스크립트가 그 항목 주소를 `fetch` 로 받아
+  자동으로 열리는 팝업만 꺼내 지금 화면의 `gc-dialog-item` 과 바꾸고 연다. 화면 전체를 다시 읽지 않는다.
+  받지 못하거나(오류, 로그인 만료로 다른 화면으로 넘어감) 팝업이 없으면 그 주소로 이동한다. Ctrl/가운데 클릭은 새 탭으로 그 주소를 연다.
+* 팝업을 열면 주소 표시줄을 항목 주소로, 닫으면 `data-dialog-return` 의 목록 주소로 바꾼다. (`history.replaceState`, 방문 기록은 늘리지 않음)
+  언어를 바꿀 때 다시 열 주소(`data-reload-url`)도 함께 바꾼다.
+
+### 작업 결과의 흐름 (PRG 그대로)
+| 작업 | 성공 | 입력 오류 / 거부 |
+|---|---|---|
+| 생성 (사용자, 게시판) | 목록으로 이동. 안내는 목록 위 | 같은 응답에서 생성 팝업이 열린 목록을 다시 그리고 팝업 안에 오류, 입력 값 유지 (비밀번호 제외) |
+| 항목 팝업 안의 저장, 비밀번호, 토큰, 잠금, 권한, 소유자 변경 | 항목 주소로 이동해 팝업이 다시 열리고 **안내는 팝업 안** | 같은 응답에서 항목 팝업 안에 오류, 입력 값 유지 |
+| 삭제 (사용자, 저장소, 게시판) | 목록으로 이동. 안내는 목록 위 | 항목 주소로 이동해 팝업 안에 안내 (소유 저장소가 있는 사용자, 사용 중인 저장소, 시스템 게시판) |
+* 팝업 안에 안내를 넣으려고 `Layout.takeFlash(request)` 를 추가했다. 화면 틀(`Layout.page`)보다 먼저 꺼내면 틀에서는 다시 나오지 않는다.
+* 이전에 쓰던 `#password`, `#lock` 같은 주소 조각은 쓰지 않는다. (팝업이 닫힌 채로 읽히는 동안 조각 이동이 엉뚱하게 동작하므로)
+  관리자 본인 비밀번호 변경 요청을 정보수정으로 보내는 `/me#password` 는 그대로이다.
+
+### 화면별
+* **사용자 관리**: 목록(ID 링크, 닉네임, 이메일, 상태, 토큰, 소유 저장소 수, 생성 일시) + "사용자 생성" 버튼.
+  생성 팝업 본문은 `admin-user-new.html`, 관리 팝업 본문은 `admin-user.html` (정보 수정, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제. 제목은 ID 와 상태 꼬리표)
+* **저장소 관리**: 목록(고유ID 링크, 이름, 소유자, 권한 사용자 수, 생성 일시)의 "관리" 칸은 없앴다. 생성 버튼은 `/repo/new` 링크이다. (1.9 절 사용자 결정)
+  관리 팝업(제목은 저장소 이름): 정보와 저장소 페이지 링크, 소유자 변경, 사용자 권한(`RepoPermissionView` 그대로), 삭제.
+* **게시판 관리**: 목록(이름 링크와 시스템 꼬리표, 표시 순서, 글 등록 권한 꼬리표, 게시글 수)에는 입력칸이 없다. "게시판 신설" 버튼.
+  설정 팝업(제목은 게시판 이름): 게시글 수와 게시판 보기 링크, 이름, 표시 순서, 관리자만 등록, 저장, 삭제(시스템 게시판은 삭제 대신 안내).
+  설정 입력 오류는 이전처럼 목록 위에 "'이름' 게시판을 저장하지 못했습니다" 로 보이지 않고 팝업 안에 입력 값과 함께 보인다.
+* 목록 아래 안내 문구 "목록에서 항목을 누르면 관리 창이 열립니다." (`admin.listHint`)를 세 화면에 둔다.
+* 좁은 화면: 관리 화면의 표가 화면보다 넓으면 **카드 안에서 옆으로 스크롤**한다. (`.gc-admin .gc-settings-body > .gc-card { overflow-x: auto }`)
+  화면 전체가 넓어지면 휴대폰 브라우저가 화면 틀(layout viewport)을 넓혀서 가운데 놓인 팝업이 보이는 영역 밖으로 밀렸다. (390px 폭에서 확인)
+* 문구 키: 추가 `common.dialog.close`, `admin.listHint`, `admin.users.profile.title`, `admin.repos.create`, `admin.boards.col.*`,
+  `admin.boards.write.*`, `admin.boards.delete.title/help/submit`. 삭제 `admin.users.backToList`, `admin.repos.backToList`, `admin.repos.manage`,
+  `admin.boards.field.boardName`, `admin.boards.field.adminOnlyShort`, `admin.boards.delete`, `admin.boards.error.saveFailed`.
+
 -------------------------------------------------------------
 
 # 3. 사용자 확인 사항
@@ -604,7 +648,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
 | `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPermissionView`(권한 목록 HTML), `RepoPages`(공통) | 구현됨 |
 | `.web.board` | `BoardHandler`(게시판 목록, 게시글 읽기/쓰기/수정/삭제) | 구현됨 |
-| `.web.admin` | `AdminPages`(관리 화면 틀, 공통), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리), `AdminBoardHandler`(게시판 관리), `AdminSettingsHandler`(기본 설정), `AdminLogHandler`(로그 조회) | 구현됨 |
+| `.web.admin` | `AdminPages`(관리 화면 틀, 공통, 레이어 팝업), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리), `AdminBoardHandler`(게시판 관리), `AdminSettingsHandler`(기본 설정), `AdminLogHandler`(로그 조회) | 구현됨 |
 | `.web.git` | `GitAuthFilter`(Basic 인증), `GitHttpHandler`(권한, 참조 광고, upload-pack, receive-pack) | 구현됨 |
 | `.web.view` | `Template`, `Values`(값 맵), `PageRenderer`(레이아웃), `Html`(이스케이프), `Markdown` | 구현됨 |
 | `.util` | `IoUtil`, `Validators`(입력 규칙), `Dates`(날짜 표시), `Sizes`(크기 표시) | 구현됨 |
@@ -661,9 +705,9 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `/logout` (POST 만) | 로그아웃 |
 | `/board/{게시판번호}` (`?page=`), `/board/{게시판번호}/new`, `/board/{게시판번호}/{글번호}`, `/{글번호}/edit`, POST `/{글번호}/delete` | 게시판 목록, 글쓰기, 글 보기, 수정, 삭제 |
 | `/me` | 정보수정 |
-| `/admin` (→ users), `/admin/users` (POST `/new`), `/admin/users/{일련번호}` (POST `/profile`, `/password`, `/token/revoke`, `/lock`, `/unlock`, `/delete`) | 관리 > 사용자 관리 |
-| `/admin/repos`, `/admin/repos/{고유ID}` (POST `/owner`, `/users/add`, `/users/update`, `/users/remove`, `/delete`) | 관리 > 저장소 관리 |
-| `/admin/boards` (POST `/new`, `/{게시판번호}/edit`, `/{게시판번호}/delete`) | 관리 > 게시판 관리 |
+| `/admin` (→ users), `/admin/users` (POST `/new`), `/admin/users/{일련번호}` (목록 + 관리 팝업. POST `/profile`, `/password`, `/token/revoke`, `/lock`, `/unlock`, `/delete`) | 관리 > 사용자 관리 |
+| `/admin/repos`, `/admin/repos/{고유ID}` (목록 + 관리 팝업. POST `/owner`, `/users/add`, `/users/update`, `/users/remove`, `/delete`) | 관리 > 저장소 관리 |
+| `/admin/boards` (POST `/new`), `/admin/boards/{게시판번호}` (목록 + 설정 팝업. POST `/edit`, `/delete`) | 관리 > 게시판 관리 |
 | `/admin/settings` (POST 실행 중 설정, POST `/server` 기동 설정) | 관리 > 기본 설정 |
 | `/admin/logs` (`?type=&level=&from=&to=&q=&page=`), `/admin/logs/{로그번호}` | 관리 > 로그 조회 |
 | `/git/{고유ID}.git/...` | Git Smart HTTP |
@@ -832,11 +876,12 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 ## 단계 12. 기본 포트와 관리 화면 레이어 팝업 (1.9 절, 2.17 절)
 - [x] 기본 포트를 8080 에서 9905 로 변경 (`ServerConfig.DEFAULT_PORT`, 기반 검사, javadoc 예시, README 두 언어판)
-- [ ] 레이어 팝업 공통 틀: 생성 버튼으로 열기, 항목 주소로 들어오면 자동으로 열기, 항목을 누르면 불러와 열기, 닫으면 목록 주소로 되돌리기
-- [ ] 사용자 관리: 생성 팝업, 목록에서 사용자를 누르면 관리 팝업 (정보, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제)
-- [ ] 저장소 관리: 저장소 생성 화면 링크 버튼, 목록에서 저장소를 누르면 관리 팝업 (정보, 소유자 변경, 사용자 권한, 삭제)
-- [ ] 게시판 관리: 생성 팝업, 목록의 설정 칸을 없애고 게시판을 누르면 설정 팝업 (이름, 표시 순서, 관리자만 등록, 삭제)
-- [ ] 검사: 웹 검사(Java 8, 최신 Java), 실제 브라우저에서 팝업 동작 확인. 문서: README 두 언어판, PROGRESS 인수인계
+- [x] 레이어 팝업 공통 틀: 생성 버튼으로 열기, 항목 주소로 들어오면 자동으로 열기, 항목을 누르면 불러와 열기, 닫으면 목록 주소로 되돌리기
+- [x] 사용자 관리: 생성 팝업, 목록에서 사용자를 누르면 관리 팝업 (정보, 비밀번호, 토큰, 잠금, 소유 저장소, 삭제)
+- [x] 저장소 관리: 저장소 생성 화면 링크 버튼, 목록에서 저장소를 누르면 관리 팝업 (정보, 소유자 변경, 사용자 권한, 삭제)
+- [x] 게시판 관리: 생성 팝업, 목록의 설정 칸을 없애고 게시판을 누르면 설정 팝업 (이름, 표시 순서, 관리자만 등록, 삭제)
+- [x] 좁은 화면: 관리 화면의 넓은 표는 카드 안에서 옆으로 스크롤 (팝업이 휴대폰 화면 밖으로 밀리지 않게)
+- [x] 검사: 웹 검사(Java 8, 최신 Java), 실제 브라우저 검사(`browser_test.mjs`, 새로 추가). 문서: README 두 언어판, PROGRESS 인수인계
 
 -------------------------------------------------------------
 
@@ -844,7 +889,16 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-11-30, 단계 0 ~ 11 완료)
+## 6.1 현재 상태 (2026-12-01, 단계 0 ~ 12 완료)
+* **단계 12 를 완료했다. (1.9 절, 설계는 2.17 절)**
+  * 기본 포트는 9905 이다. (`ServerConfig.DEFAULT_PORT`. 관리 > 기본 설정의 포트 안내 문구도 이 값을 쓴다)
+  * 관리 > 사용자/저장소/게시판 관리는 목록만 보여 주고, 생성 폼은 생성 버튼으로 여는 팝업, 수정은 목록에서 항목을 눌러 여는 팝업에서 한다.
+    저장소 관리의 생성 버튼은 `/repo/new` 링크이다.
+  * 검사 결과: Java 8(1.8.0_202)과 Java 26(Zulu 26.0.0)에서 각각 단위 71개, 웹 632개 통과. 기반/HTTP 통합 검사 통과(Java 21, 기본 포트 9905 확인).
+    새 브라우저 검사(`browser_test.mjs`, headless Edge) 32개 통과 (GitCafe 를 Java 8, Java 21 로 띄워 각각 확인). javadoc 경고 0건.
+  * 브라우저 검사가 확인하는 것: 생성 버튼과 Esc/닫기 버튼, 입력 오류 때 자동으로 열림, 줄의 빈 곳이나 ID 링크를 누르면 화면을 다시 읽지 않고 팝업이 열림,
+    주소 표시줄과 다시 열 주소의 바뀜, 팝업 안 작업 뒤 같은 팝업에 결과 안내, 팝업을 내려도 제목 줄 유지, 390px 폭에서 팝업이 보이는 영역 안에 있음,
+    스크립트 오류와 CSP 위반 없음. 화면 사진은 `target/browser-work/shots` 에 남는다.
 * AGENTS.md 의 기능과 1.6 절의 추가 요구사항(영어/한국어 화면, 백업/복원 스크립트)을 구현하고 검증했다.
   * 화면 언어: 브라우저 언어 설정 → 상단 바 언어 선택(localStorage 저장). 설계는 2.13 절, 문구는 `i18n/*.properties`.
   * 백업/복원: `target/gitcafe-backup.sh|.bat`, `gitcafe-restore.sh|.bat` (GitCafe 를 종료한 뒤 실행). 설계는 2.14 절.
@@ -974,7 +1028,12 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * Java 25 기반/HTTP 통합 검사의 `slow` 옵션으로 본문 읽기 60초 타임아웃을 확인했다.
 
 ## 6.2 개발 환경
-작업 PC 가 바뀔 수 있다. 단계 3 부터 쓴 PC 의 환경은 다음과 같다. (단계 0 ~ 2 는 Temurin 21, Maven 3.8.8(`C:\Apps\Maven`), Python 3.12 인 PC 에서 했다)
+작업 PC 가 바뀔 수 있다.
+* **단계 12 (2026-12-01) 를 한 PC**: PATH 의 java 는 Temurin 21.0.12, Java 8 은 `C:\Program Files\Java\jdk1.8.0_202`,
+  최신 Java 는 Zulu 26 (`C:\Program Files\Java\zulu26.28.59-ca-jdk26.0.0-win_x64`), Maven `C:\Apps\Maven`, Python 3.12 (`python`),
+  Node 26, 브라우저는 Edge (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, Chrome 없음).
+
+단계 3 ~ 11 에서 쓴 PC 의 환경은 다음과 같다. (단계 0 ~ 2 는 Temurin 21, Maven 3.8.8(`C:\Apps\Maven`), Python 3.12 인 PC 에서 했다)
 * 기본 JDK: Azul Zulu 25 (`C:\Program Files\Java\zuu25`).
   **Java 8 검증에는 `C:\Program Files\Java\jdk1.8.0_202` 를 쓴다.** (사용자 지정)
 * Maven 3.8.9 (`C:\Tools\Maven`). 의존성과 플러그인(maven-shade-plugin 3.6.0 포함)이 Maven 로컬 저장소에 받아져 있어 `mvn -o package` 로 오프라인 빌드가 된다.
@@ -998,6 +1057,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 | `src/test/scripts/jar_test.py` | 위 스크립트가 단계별(fresh, setup, persisted)로 부르는 HTTP/git 검사 |
 | `src/test/scripts/run-backup-test.sh` | `target/gitcafe-backup.sh`, `gitcafe-restore.sh`, `.bat` 을 실제로 실행해 백업/복원을 검사한다 (포트 18084, `jar_test.py` 를 같이 씀) |
 | `src/test/scripts/startup_test.py` | 임시 키 저장소와 PEM 인증서를 만들어 포트 옵션, HTTPS, Git 전송, 설정 보존, 백업 제외를 검사한다. 실행할 JDK 의 keytool 과 OpenSSL 이 필요하다 |
+| `src/test/scripts/browser_test.mjs` | (단계 12) 실행 jar 를 임시 홈으로 띄우고 headless 브라우저(Edge/Chrome)를 DevTools 프로토콜로 움직여 관리 화면 레이어 팝업의 실제 동작을 검사한다. Node 22 이상 필요, 외부 패키지 없음 (포트 18095, 9333) |
 * 실행 방법 (Git Bash, 프로젝트 루트에서)
   ```
   mvn package
@@ -1008,9 +1068,13 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
   bash src/test/scripts/run-jar-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"                 # 실행 jar, Java 8
   bash src/test/scripts/run-backup-test.sh "/c/Program Files/Java/jdk1.8.0_202/bin/java"              # 백업/복원, Java 8
   python -B src/test/scripts/startup_test.py "C:/Program Files/Java/jdk1.8.0_202/bin/java.exe" "C:/Program Files/Git/usr/bin/openssl.exe"
+  node src/test/scripts/browser_test.mjs                                                              # 브라우저 자동 탐색, PATH 의 java
+  node src/test/scripts/browser_test.mjs "" "/c/Program Files/Java/jdk1.8.0_202/bin/java"             # GitCafe 를 Java 8 로 띄움
   ```
   모두 통과하면 마지막 줄이 `== 결과: 실패 0 건` 이고 종료 코드가 0 이다.
-* 필요한 도구: bash, curl, python, git. 임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work`, `target/backup-work` 아래에만 만든다.
+* 필요한 도구: bash, curl, python, git. (브라우저 검사는 node 와 Edge 또는 Chrome)
+  임시 파일은 `target/it-work`, `target/web-work`, `target/jar-work`, `target/backup-work`, `target/browser-work` 아래에만 만든다.
+* 화면 스크립트(`gitcafe.js`)나 관리 화면 배치를 고치면 `browser_test.mjs` 도 돌린다. `web_test.py` 는 HTTP 응답만 보므로 팝업이 실제로 열리는지는 알 수 없다.
 * **`mvn test` 로는 실행되지 않는다.** JUnit 같은 테스트 라이브러리를 쓰지 않았기 때문이다. (라이브러리 추가는 사용자 승인이 필요하다)
   그래서 `mvn package` 는 테스트 코드를 컴파일만 하고, 실행은 위 스크립트로 따로 한다.
 * 새 화면 기능을 만들면 `web_test.py` 에 단계 함수(`stage4()` 등)를 추가하고 아래쪽 실행 목록에 넣는다.
@@ -1036,6 +1100,7 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 ## 6.3 다음 작업
 * 구현 대기 중인 요구사항은 없다. 기능을 고치면 웹 검사(`run-web-tests.sh`)를 Java 8 과 최신 Java 양쪽으로 돌린다.
   화면 문구를 바꾸면 두 언어 파일을 함께 고친다.
+* 관리 화면에 목록형 화면을 새로 만들면 2.17 절의 방식(`AdminPages.dialog`, `createButton`, `listHead`, `rowStart`, `itemLink`)을 따른다.
 
 ## 6.4 주의사항
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.

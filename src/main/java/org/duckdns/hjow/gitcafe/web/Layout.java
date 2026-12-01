@@ -151,6 +151,17 @@ public final class Layout {
     }
 
     /**
+     * 세션에 저장된 안내 문구(플래시)를 지금 꺼내 HTML 로 만든다. 꺼낸 문구는 {@link #page} 가 다시 보여주지 않는다.
+     * 관리 화면처럼 자동으로 열리는 레이어 팝업 안에 안내 문구를 넣을 때, {@link #page} 를 부르기 전에 쓴다.
+     *
+     * @param request 요청
+     * @return 안내 문구 HTML. 문구가 없으면 빈 문자열.
+     */
+    public static String takeFlash(HttpRequest request) {
+        return flashHtml(Web.session(request));
+    }
+
+    /**
      * 세션에 저장된 안내 문구를 꺼내 HTML 로 만든다.
      *
      * @param session 세션. null 일 수 있다.
