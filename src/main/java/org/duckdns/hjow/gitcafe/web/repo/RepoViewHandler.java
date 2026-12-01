@@ -282,8 +282,8 @@ public final class RepoViewHandler {
         return "<div class=\"gc-files-head\"><span class=\"gc-branch\">" + RepoPages.t(request, "repo.view.branch")
                 + " <strong>" + Html.escape(head.getBranch())
                 + "</strong></span><span class=\"gc-commit\"><code>" + Html.escape(head.getShortId()) + "</code> "
-                + Html.escape(head.getShortMessage()) + " <span class=\"gc-muted\">· " + Html.escape(head.getAuthorName())
-                + " · " + Html.escape(Dates.format(head.getWhen())) + "</span></span></div>";
+                + Html.escape(head.getShortMessage()) + "</span><span class=\"gc-muted\">" + Html.escape(head.getAuthorName())
+                + "</span><span class=\"gc-muted\">" + Html.escape(Dates.format(head.getWhen())) + "</span></div>";
     }
 
     /**
@@ -344,9 +344,10 @@ public final class RepoViewHandler {
      */
     private static String fileHtml(HttpRequest request, FileContent file) {
         StringBuilder sb = new StringBuilder((int) Math.min(file.getSize() * 2 + 512, 4 * 1024 * 1024));
-        sb.append("<div class=\"gc-file-meta gc-muted\">").append(Html.escape(Sizes.format(file.getSize())));
+        sb.append("<div class=\"gc-file-meta gc-muted gc-meta\"><span>").append(Html.escape(Sizes.format(file.getSize())))
+                .append("</span>");
         if (file.getType() == EntryType.SYMLINK) {
-            sb.append(" · ").append(RepoPages.t(request, "repo.file.symlink"));
+            sb.append("<span>").append(RepoPages.t(request, "repo.file.symlink")).append("</span>");
         }
         sb.append("</div>");
         if (file.isTooLarge()) {

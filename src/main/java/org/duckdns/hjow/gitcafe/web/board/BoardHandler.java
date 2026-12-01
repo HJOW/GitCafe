@@ -179,8 +179,9 @@ public final class BoardHandler {
         }
         String writeButton = canWrite(board, user) ? "<a class=\"gc-button\" href=\"" + boardUrl(board.getBoardNo())
                 + "/new\">" + t(request, "board.write") + "</a>" : "";
-        String summary = Web.t(request, "board.list.count", total)
-                + (board.isAdminOnlyWrite() ? " · " + Web.t(request, "board.list.adminOnly") : "");
+        // 글 수와 글 등록 권한은 가운데점으로 잇지 않고 따로 놓는다. (board-list.html 의 gc-meta 가 간격을 둔다)
+        String summary = "<span>" + Html.escape(Web.t(request, "board.list.count", total)) + "</span>"
+                + (board.isAdminOnlyWrite() ? "<span>" + Html.escape(Web.t(request, "board.list.adminOnly")) + "</span>" : "");
         final String base = boardUrl(board.getBoardNo());
         String content = Template.load(LIST_TEMPLATE).render(Values.of(
                 "name", board.getName(),

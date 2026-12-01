@@ -27,6 +27,9 @@ no external database server.
 * **English and Korean.** The page language follows your browser's language setting. You can switch it with the language
   menu in the top bar; your choice is saved in the browser. Error messages sent to Git clients follow Git's language
   setting (`LANGUAGE`, `LANG` and so on).
+* **Light and dark screens.** The dashboard follows the operating system's light or dark setting.
+  The light screens have a warm cafe look (kraft paper, cream cards, espresso buttons); the dark screens have a technical
+  look (graphite panels with hairline borders, amber for the main button and the current selection).
 * **First-run setup.** On first launch, the browser shows a setup page where you create the master administrator account.
 * **Login protection.** After 5 wrong passwords within 5 minutes, login is blocked for 5 minutes, both for that user ID and for that IP address.
   An administrator can change both values.

@@ -328,9 +328,9 @@ public final class AdminBoardHandler {
         String csrf = Layout.csrfInput(request);
         StringBuilder sb = new StringBuilder(4096);
         sb.append(Layout.takeFlash(request)).append(Layout.alert(true, error))
-                .append("<section class=\"gc-card\"><p class=\"gc-muted gc-small\">")
+                .append("<section class=\"gc-card\"><p class=\"gc-muted gc-small gc-meta\"><span>")
                 .append(AdminPages.t(request, "admin.boards.postCount", posts))
-                .append(" · <a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">")
+                .append("</span><a href=\"").append(BoardHandler.boardUrl(board.getBoardNo())).append("\">")
                 .append(AdminPages.t(request, "admin.boards.viewBoard")).append("</a></p>")
                 .append("<form method=\"post\" action=\"").append(base).append("/edit\" class=\"gc-form\">").append(csrf)
                 .append(boardFields(request, name, sortText, adminOnly, false))

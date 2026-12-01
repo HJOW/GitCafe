@@ -1,37 +1,113 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Coral light (deal 1/3, seed warm-cafe-toned-internal-git-a138·8b05763a·2026-12-01·r0) + Console graphite dark (by request) · redesign: restyle
+ * nav: kept · signature: kept, the repository page (files, clone address, README) · states: kept (empty repository, empty board, alerts, field errors)
+ * axes: light/grotesk-sans/warm + dark/grotesk-sans/amber · posture: restrained · contrast: pass · faces: Nanum Gothic, Nanum Gothic Coding (user decision, PROGRESS.md 1.10) · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S3 R4 V5 · weakest: S, a palette alone fits any dashboard; light mode carries espresso controls on cotton cards over a kraft desk, dark mode hairline graphite panels with amber kept for the primary action and the current selection */
+/* Hallmark · dismissed 3 · the left rule on a Markdown blockquote is the quotation mark of rendered README and post text, not a card stripe */
+/* Hallmark · waive 49b · post titles are phrases their writers chose and wrap to two lines at most at 320px · a board list cannot shorten what its members titled their posts, and the table scrolls inside its card */
+/* Hallmark · answered F25 · the admin tables pin their ID column while they scroll on a phone, and the whole row opens that item's pop-up */
+/* Hallmark · answered F7 · every text field, select and textarea is one control and shares one field recipe; cards, code blocks, chips and buttons each have their own */
+/* Hallmark · reworded "사용자 관리", "저장소 관리", "게시판 관리", "기본 설정", "로그 조회" · 63 names the middle dot in the admin headings, which now join the same words with a slash */
+/* Hallmark · dropped 15:37 · the sample data was seeded again a few minutes later, so its timestamps moved; no figure left the pages */
+/* Hallmark · dropped hidden _csrf · only the token values changed: each session draws a new CSRF token, and every _csrf field is still on its form */
+
 /* GitCafe 공통 스타일. 외부 리소스는 Google Fonts CDN 의 글꼴만 쓴다. (layout.html 에서 불러옴, PROGRESS.md 2.18 절)
-   CDN 에 접속할 수 없으면 목록의 다음 글꼴(설치된 글꼴, 마지막에는 브라우저 기본 글꼴)로 표시된다. */
+   CDN 에 접속할 수 없으면 목록의 다음 글꼴(설치된 글꼴, 마지막에는 브라우저 기본 글꼴)로 표시된다.
+   색은 모두 아래 :root 의 토큰을 쓴다. 밝은 화면은 따뜻한 카페(Hallmark Coral: 크라프트 책상, 면 종이 카드, 에스프레소 버튼, 산호색 표시),
+   어두운 화면은 기술적인 그래파이트(Hallmark Console: 헤어라인 패널, 그림자 없음, 호박색 주 버튼과 현재 선택, 하늘색 링크)이다. (PROGRESS.md 1.13 절)
+   토큰 값은 OKLCH 로 정하고 오래된 브라우저를 위해 16진수로 옮겨 적었다. */
 
 :root {
+  color-scheme: light;
   /* 웹 대시보드의 기본 글꼴 */
   --gc-font-sans: "Nanum Gothic", "Noto Sans", "Noto Sans JP", "Noto Sans SC", sans-serif;
   /* 소스 내용(파일 내용, 코드, 명령, Markdown 원문 입력칸)을 보여 주는 고정폭 글꼴 */
   --gc-font-mono: "Nanum Gothic Coding", "Noto Sans", "Noto Sans JP", "Noto Sans SC", monospace;
-  --gc-bg: #f6f7f9;
-  --gc-surface: #ffffff;
-  --gc-text: #1f2328;
-  --gc-muted: #656d76;
-  --gc-border: #d8dee4;
-  --gc-accent: #0b6bcb;
-  --gc-accent-text: #ffffff;
-  --gc-header-bg: #24292f;
-  --gc-header-text: #f0f3f6;
-  --gc-danger: #c62828;
-  --gc-code-bg: #eef1f4;
+
+  /* 밝은 화면: 따뜻한 카페 (Coral) */
+  --gc-bg: #f4eee9;               /* 크라프트 책상 oklch(95.2% 0.009 62) */
+  --gc-surface: #fdfbf8;          /* 면 종이 카드 oklch(98.8% 0.0045 80) */
+  --gc-code-bg: #f1ece8;          /* 코드, 표 머리, 줄 강조 oklch(94.5% 0.007 55) */
+  --gc-text: #1d1614;             /* 에스프레소 잉크 oklch(21% 0.012 38) */
+  --gc-muted: #615955;            /* oklch(47% 0.013 45) */
+  --gc-border: #d9d3cf;           /* 카드와 표의 선 oklch(87% 0.009 55) */
+  --gc-border-strong: #c7bfba;    /* oklch(81% 0.011 55) */
+  --gc-field-border: #615955;     /* 입력칸 테두리 (3:1 이상) */
+  --gc-field-bg: #f8f4f1;         /* oklch(97% 0.006 55) */
+  --gc-link: #8f3928;             /* 볶은 원두색 링크 oklch(46% 0.12 33) */
+  --gc-accent: #bb3d31;           /* 산호색: 현재 선택과 상태 표시 oklch(54% 0.165 29) */
+  --gc-accent-soft: #fde3dc;      /* 선택된 줄의 바탕 oklch(93.5% 0.03 35) */
+  --gc-focus: #bd3a2b;            /* 키보드 초점 링 oklch(54% 0.17 30) */
+  --gc-focus-band: #ef8b7b;       /* 상단 바 위의 초점 링 oklch(74% 0.125 30) */
+  --gc-primary-bg: #1f1917;       /* 주 버튼: 에스프레소 oklch(22% 0.011 40) */
+  --gc-primary-text: #f6f3ef;     /* oklch(96.5% 0.006 70) */
+  --gc-primary-hover: #342c29;    /* oklch(30% 0.013 40) */
+  --gc-header-bg: #1f1917;        /* 상단 바: 에스프레소 띠 하나 */
+  --gc-header-text: #f6f3ef;
+  --gc-header-muted: #c4bcb6;     /* oklch(80% 0.012 60) */
+  --gc-header-hover: #342c29;
+  --gc-header-field: #8a817c;     /* 상단 바 위 입력칸 테두리 (3:1 이상) */
+  --gc-danger: #b7191c;           /* oklch(50% 0.19 27) */
+  --gc-danger-text: #fdfbf8;
+  --gc-danger-soft: #ffeae7;      /* oklch(95.5% 0.025 27) */
+  --gc-ok: #246e3a;               /* oklch(48% 0.11 150) */
+  --gc-ok-soft: #e3f6e6;          /* oklch(95.5% 0.03 150) */
+  --gc-warn: #945a00;             /* oklch(52% 0.12 70) */
+  --gc-backdrop: #1f1917a6;       /* 팝업 뒤 가림막 */
+  /* 빛은 왼쪽 위에서 오고 그림자는 오른쪽 아래로 진다. (Coral) */
+  --gc-shadow-control: inset 0 1px 0 #ffffffe6, 0 1px 0 #402e251f, 3px 3px 8px -5px #402e254d;
+  --gc-shadow-card: 0 1px 0 #402e2514;
+  --gc-shadow-pop: 6px 8px 20px -6px #402e2540;
+  --gc-shadow-dialog: 10px 14px 32px -10px #402e2559;
+  --gc-lift: -1px;                /* 버튼에 마우스를 올리면 들리는 높이 */
+  --gc-radius-card: 8px;
+  --gc-radius-control: 6px;
+  --gc-radius-chip: 999px;
+  --gc-dur-micro: 120ms;
+  --gc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --gc-bg: #0f1216;
-    --gc-surface: #181c22;
-    --gc-text: #e3e7ec;
-    --gc-muted: #9aa4af;
-    --gc-border: #2e353e;
-    --gc-accent: #58a6ff;
-    --gc-accent-text: #0f1216;
-    --gc-header-bg: #161a20;
-    --gc-header-text: #e3e7ec;
-    --gc-danger: #ff7b72;
-    --gc-code-bg: #20262e;
+    color-scheme: dark;
+    /* 어두운 화면: 기술적인 그래파이트 (Console). 땅, 패널, 가장 깊은 단(코드, 입력칸, 상단 바)의 세 단계 */
+    --gc-bg: #0d1013;             /* oklch(17% 0.008 250) */
+    --gc-surface: #15191c;        /* 패널 oklch(21% 0.009 250) */
+    --gc-code-bg: #06080b;        /* 가장 깊은 단 oklch(13.5% 0.007 250) */
+    --gc-text: #eceff2;           /* oklch(95% 0.005 250) */
+    --gc-muted: #9da2a8;          /* oklch(71% 0.01 250) */
+    --gc-border: #2d3135;         /* 헤어라인 oklch(31% 0.01 250) */
+    --gc-border-strong: #484e54;  /* oklch(42% 0.012 250) */
+    --gc-field-border: #757b81;   /* oklch(58% 0.012 250), 3:1 이상 */
+    --gc-field-bg: #06080b;
+    --gc-link: #6ebcfc;           /* 하늘색: 시스템이 기록한 것(파일, ID, 주소) oklch(77% 0.12 245) */
+    --gc-accent: #f7b83d;         /* 호박색: 주 버튼과 현재 선택 oklch(82% 0.15 80) */
+    --gc-accent-soft: #38280a;    /* oklch(29% 0.05 80) */
+    --gc-focus: #f7b83d;
+    --gc-focus-band: #f7b83d;
+    --gc-primary-bg: #f7b83d;
+    --gc-primary-text: #1c0e00;   /* oklch(18% 0.04 75) */
+    --gc-primary-hover: #fbc865;  /* oklch(86% 0.13 82) */
+    --gc-header-bg: #06080b;
+    --gc-header-text: #eceff2;
+    --gc-header-muted: #9da2a8;
+    --gc-header-hover: #15191c;
+    --gc-header-field: #757b81;
+    --gc-danger: #f66d67;         /* oklch(70% 0.17 25) */
+    --gc-danger-text: #1b0a09;    /* oklch(17% 0.03 25) */
+    --gc-danger-soft: #2f1a18;    /* oklch(24.5% 0.035 25) */
+    --gc-ok: #61cb7c;             /* oklch(76% 0.15 150) */
+    --gc-ok-soft: #162519;        /* oklch(24.5% 0.03 150) */
+    --gc-warn: #f3ae58;           /* oklch(80% 0.13 70) */
+    --gc-backdrop: #010202b3;
+    /* 그림자, 빛, 들림 없음. 면은 헤어라인으로만 나눈다. */
+    --gc-shadow-control: none;
+    --gc-shadow-card: none;
+    --gc-shadow-pop: none;
+    --gc-shadow-dialog: none;
+    --gc-lift: 0px;
+    --gc-radius-card: 10px;
+    --gc-radius-control: 6px;
+    --gc-radius-chip: 4px;
   }
 }
 
@@ -41,6 +117,12 @@
 
 html {
   font-size: 16px;
+}
+
+/* 가로 넘침은 잘라 낸다. (hidden 은 sticky 를 깨므로 쓰지 않는다) */
+html,
+body {
+  overflow-x: clip;
 }
 
 body {
@@ -54,19 +136,60 @@ body {
   line-height: 1.6;
 }
 
+/* 키보드 초점은 모든 요소에서 바로 보인다. 상단 바 위에서는 띠 색에 맞춘 링을 쓴다. */
+:focus-visible {
+  outline: 2px solid var(--gc-focus);
+  outline-offset: 2px;
+}
+
+.gc-header :focus-visible {
+  outline-color: var(--gc-focus-band);
+}
+
+::selection {
+  background: var(--gc-accent-soft);
+  color: var(--gc-text);
+}
+
+/* 체크박스와 라디오 버튼도 화면의 강조색(밝은 화면 산호, 어두운 화면 호박)을 쓴다. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--gc-accent);
+}
+
 a {
-  color: var(--gc-accent);
+  color: var(--gc-link);
   text-decoration: none;
+  text-underline-offset: 0.18em;
 }
 
 a:hover {
   text-decoration: underline;
 }
 
+h1,
+h2,
+h3,
+h4 {
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+
 h1 {
   margin: 0 0 0.75rem;
   font-size: 1.5rem;
   line-height: 1.3;
+}
+
+/* 움직임은 상태 변화(버튼이 들리고 눌림)뿐이고, 움직임 줄이기 설정이면 바로 바뀐다. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 code,
@@ -129,8 +252,10 @@ pre code {
 
 .gc-card {
   background: var(--gc-surface);
+  color: var(--gc-text);
   border: 1px solid var(--gc-border);
-  border-radius: 8px;
+  border-radius: var(--gc-radius-card);
+  box-shadow: var(--gc-shadow-card);
   padding: 1.5rem;
   margin-bottom: 1rem;
 }
@@ -139,20 +264,40 @@ pre code {
   color: var(--gc-muted);
 }
 
+/* 버튼: 기본은 주 버튼(밝은 화면 에스프레소, 어두운 화면 호박색). 여덟 상태 중 이 화면들에 있는 것을 모두 그린다. */
 .gc-button {
   display: inline-block;
   padding: 0.45rem 0.9rem;
-  border: 1px solid var(--gc-accent);
-  border-radius: 6px;
-  background: var(--gc-accent);
-  color: var(--gc-accent-text);
+  border: 1px solid var(--gc-primary-bg);
+  border-radius: var(--gc-radius-control);
+  background: var(--gc-primary-bg);
+  color: var(--gc-primary-text);
+  box-shadow: var(--gc-shadow-control);
   font: inherit;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
   cursor: pointer;
+  transition: transform var(--gc-dur-micro) var(--gc-ease-out), background-color var(--gc-dur-micro) var(--gc-ease-out);
 }
 
 .gc-button:hover {
   text-decoration: none;
-  filter: brightness(1.08);
+  background: var(--gc-primary-hover);
+  border-color: var(--gc-primary-hover);
+  transform: translateY(var(--gc-lift));
+}
+
+.gc-button:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.gc-button:disabled,
+.gc-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
 }
 
 /* 오류 화면 */
@@ -195,11 +340,12 @@ pre code {
   color: var(--gc-text);
   background: var(--gc-surface);
   border: 1px solid var(--gc-border);
-  border-radius: 8px;
+  border-radius: var(--gc-radius-card);
+  box-shadow: var(--gc-shadow-dialog);
 }
 
 .gc-license-dialog::backdrop {
-  background: rgba(16, 20, 27, 0.65);
+  background: var(--gc-backdrop);
 }
 
 .gc-license-head {
@@ -258,6 +404,7 @@ pre code {
   color: var(--gc-muted);
 }
 
+/* 입력칸: 카드와 다른 그릇이다. 진한 테두리(3:1 이상)와 한 단 눌린 바탕. */
 .gc-form input[type="text"],
 .gc-form input[type="password"],
 .gc-form input[type="email"],
@@ -266,9 +413,9 @@ pre code {
 .gc-form textarea {
   width: 100%;
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
-  background: var(--gc-bg);
+  border: 1px solid var(--gc-field-border);
+  border-radius: var(--gc-radius-control);
+  background: var(--gc-field-bg);
   color: var(--gc-text);
   font: inherit;
 }
@@ -278,12 +425,30 @@ pre code {
   resize: vertical;
 }
 
+/* 입력칸은 마우스로 눌러도 초점 링을 보인다. (글자를 넣을 곳이 어디인지 보여 줌) */
+.gc-form input:focus-visible,
+.gc-form select:focus-visible,
+.gc-license-dialog select:focus-visible,
+.gc-form textarea:focus-visible,
 .gc-form input:focus,
 .gc-form select:focus,
 .gc-license-dialog select:focus,
 .gc-form textarea:focus {
-  outline: 2px solid var(--gc-accent);
+  outline: 2px solid var(--gc-focus);
   outline-offset: 1px;
+  border-color: var(--gc-focus);
+}
+
+.gc-form input:disabled,
+.gc-form select:disabled,
+.gc-form textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.gc-form input[aria-invalid="true"],
+.gc-form textarea[aria-invalid="true"] {
+  border-color: var(--gc-danger);
 }
 
 .gc-actions {
@@ -304,40 +469,61 @@ pre code {
   font-size: 0.9rem;
 }
 
+/* 상단 바의 로그아웃처럼 띠 위에 놓이는 테두리 버튼 */
 .gc-button-ghost {
   background: transparent;
   color: inherit;
   border-color: currentColor;
+  box-shadow: none;
 }
 
+.gc-button-ghost:hover {
+  background: var(--gc-header-hover);
+  border-color: currentColor;
+}
+
+/* 보조 버튼: 밝은 화면은 면 종이 카드, 어두운 화면은 헤어라인 테두리 */
 .gc-button-secondary {
-  background: transparent;
-  color: var(--gc-accent);
+  background: var(--gc-surface);
+  border-color: var(--gc-border-strong);
+  color: var(--gc-text);
+  font-weight: 400;
 }
 
-/* 어두운 화면에서도 글자가 잘 보이도록 위험 버튼은 밝기와 상관없이 같은 진한 빨강을 쓴다. */
+.gc-button-secondary:hover {
+  background: var(--gc-code-bg);
+  border-color: var(--gc-field-border);
+}
+
+/* 위험 버튼은 두 화면 모두 글자와의 대비가 4.5:1 이상인 빨강 짝을 쓴다. */
 .gc-button-danger {
-  background: #c62828;
-  border-color: #c62828;
-  color: #ffffff;
+  background: var(--gc-danger);
+  border-color: var(--gc-danger);
+  color: var(--gc-danger-text);
+}
+
+.gc-button-danger:hover {
+  background: var(--gc-danger);
+  border-color: var(--gc-danger);
+  filter: brightness(1.08);
 }
 
 /* 안내 상자 */
 .gc-alert {
   padding: 0.75rem 1rem;
-  border-radius: 6px;
+  border-radius: var(--gc-radius-control);
   margin-bottom: 1rem;
   border: 1px solid;
 }
 
 .gc-alert-success {
-  border-color: #2e7d32;
-  background: rgba(46, 125, 50, 0.1);
+  border-color: var(--gc-ok);
+  background: var(--gc-ok-soft);
 }
 
 .gc-alert-error {
   border-color: var(--gc-danger);
-  background: rgba(198, 40, 40, 0.1);
+  background: var(--gc-danger-soft);
 }
 
 /* 상단 바의 사용자 영역 (닉네임, 로그아웃) */
@@ -388,8 +574,14 @@ h3 {
 .gc-nav-link:hover,
 .gc-menu > summary:hover,
 .gc-menu[open] > summary {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--gc-header-hover);
   text-decoration: none;
+}
+
+.gc-nav-link:active,
+.gc-menu > summary:active {
+  background: var(--gc-header-hover);
+  transform: translateY(1px);
 }
 
 .gc-menu {
@@ -422,9 +614,28 @@ h3 {
   padding: 0.35rem 0;
   list-style: none;
   background: var(--gc-surface);
-  border: 1px solid var(--gc-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  border: 1px solid var(--gc-border-strong);
+  border-radius: var(--gc-radius-card);
+  box-shadow: var(--gc-shadow-pop);
+}
+
+/* 좁은 화면: 펼침 메뉴를 메뉴 이름 아래가 아니라 상단 바 전체 폭으로 펼쳐 화면 밖으로 밀리지 않게 한다. */
+@media (max-width: 40rem) {
+  .gc-header-inner {
+    position: relative;
+  }
+
+  .gc-menu {
+    position: static;
+  }
+
+  .gc-submenu {
+    top: 100%;
+    left: 1rem;
+    right: 1rem;
+    min-width: 0;
+    max-width: none;
+  }
 }
 
 .gc-submenu a {
@@ -441,6 +652,10 @@ h3 {
   text-decoration: none;
 }
 
+.gc-submenu a:active {
+  background: var(--gc-accent-soft);
+}
+
 .gc-submenu-empty {
   padding: 0.4rem 0.9rem;
   color: var(--gc-muted);
@@ -451,11 +666,31 @@ h3 {
   color: var(--gc-header-text);
 }
 
-/* 로그인 직후 화면의 공지사항 */
+/* 사실 여러 개가 한 줄에 놓이는 메타 줄: 가운데점으로 잇지 않고 간격으로 나눈다. 좁으면 줄을 바꾼다. */
+.gc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1.25rem;
+}
+
+/* 로그인 직후 화면의 공지사항. 카드는 제목으로 시작하고, 게시판으로 가는 링크는 글쓴이 줄 오른쪽에 둔다. */
+.gc-notice-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--gc-border);
+}
+
+.gc-notice-foot p {
+  margin: 0;
+}
+
 .gc-notice-label {
-  margin: 0 0 0.25rem;
   font-size: 0.85rem;
-  font-weight: 600;
 }
 
 .gc-notice-empty {
@@ -698,6 +933,13 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+/* 경로의 각 조각은 통째로 다음 줄로 넘어간다. 한 줄보다 긴 이름만 그 안에서 접힌다. */
+.gc-breadcrumb a,
+.gc-breadcrumb strong {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .gc-sep {
   margin: 0 0.35rem;
   color: var(--gc-muted);
@@ -792,23 +1034,32 @@ h3 {
 .gc-side-menu {
   display: flex;
   flex-direction: column;
+  gap: 1px;
   min-width: 11rem;
+  padding: 0.35rem;
   background: var(--gc-surface);
   border: 1px solid var(--gc-border);
-  border-radius: 8px;
-  overflow: hidden;
+  border-radius: var(--gc-radius-card);
+  box-shadow: var(--gc-shadow-card);
 }
 
 .gc-side-menu a {
-  padding: 0.6rem 1rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--gc-radius-control);
   color: var(--gc-text);
-  border-left: 3px solid transparent;
 }
 
-.gc-side-menu a.gc-active {
-  border-left-color: var(--gc-accent);
-  font-weight: 600;
+.gc-side-menu a:hover {
   background: var(--gc-code-bg);
+  text-decoration: none;
+}
+
+/* 지금 보고 있는 메뉴: 강조색(밝은 화면 산호, 어두운 화면 호박)은 현재 선택에만 쓴다. */
+.gc-side-menu a.gc-active {
+  font-weight: 700;
+  color: var(--gc-text);
+  background: var(--gc-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--gc-accent);
 }
 
 .gc-settings-body {
@@ -821,13 +1072,31 @@ h3 {
   border-collapse: collapse;
 }
 
+/* 칸은 낱말 중간에서 접지 않는다. (anywhere 는 좁은 화면에서 칸을 한 글자 폭까지 줄여 ID 가 한 글자씩 접혔다)
+   표가 넓으면 카드 안에서 옆으로 스크롤한다. */
 .gc-table th,
 .gc-table td {
   padding: 0.5rem;
   border-bottom: 1px solid var(--gc-border);
   text-align: left;
   vertical-align: middle;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.gc-settings-body > .gc-card {
+  overflow-x: auto;
+}
+
+/* 관리 목록 표를 옆으로 스크롤해도 줄의 이름(ID, 고유ID, 게시판 이름) 칸은 왼쪽에 남는다. */
+.gc-admin .gc-table:not(.gc-info-table) tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--gc-surface);
+}
+
+.gc-admin .gc-row-link:hover > :first-child {
+  background: var(--gc-code-bg);
 }
 
 .gc-row-form {
@@ -841,11 +1110,18 @@ h3 {
 .gc-row-form select,
 .gc-row-form input[type="text"] {
   padding: 0.3rem 0.5rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
-  background: var(--gc-bg);
+  border: 1px solid var(--gc-field-border);
+  border-radius: var(--gc-radius-control);
+  background: var(--gc-field-bg);
   color: var(--gc-text);
   font: inherit;
+}
+
+.gc-table th {
+  color: var(--gc-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+  border-bottom-color: var(--gc-border-strong);
 }
 
 .gc-danger-zone {
@@ -872,8 +1148,14 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+/* 게시글 표는 좁은 화면에서 제목 칸이 한 글자씩 접히지 않도록 최소 폭을 두고, 카드 안에서 옆으로 스크롤한다. */
 .gc-board-list {
   padding: 0.5rem 1.25rem;
+  overflow-x: auto;
+}
+
+.gc-board-list .gc-table {
+  min-width: 34rem;
 }
 
 .gc-board-empty {
@@ -885,7 +1167,7 @@ h3 {
 }
 
 .gc-post-table .gc-col-title {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .gc-col-num {
@@ -933,38 +1215,50 @@ h3 {
   display: inline-block;
   min-width: 2.25rem;
   padding: 0.25rem 0.6rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
+  border: 1px solid var(--gc-border-strong);
+  border-radius: var(--gc-radius-control);
   text-align: center;
   background: var(--gc-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.gc-pager a:hover {
+  background: var(--gc-code-bg);
+  text-decoration: none;
+}
+
+.gc-pager a:active {
+  transform: translateY(1px);
 }
 
 .gc-pager-current {
-  background: var(--gc-accent);
+  background: var(--gc-accent-soft);
   border-color: var(--gc-accent);
-  color: var(--gc-accent-text);
+  color: var(--gc-text);
+  font-weight: 700;
 }
 
 /* 관리 화면 */
+/* 상태 꼬리표: 잉크 테두리만 두르고 색은 상태(정상, 경고, 위험)에만 쓴다. */
 .gc-badge {
   display: inline-block;
   padding: 0.05rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-chip);
+  border: 1px solid var(--gc-border-strong);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   vertical-align: middle;
 }
 
 .gc-badge-ok {
-  border-color: #2e7d32;
-  color: #2e7d32;
+  border-color: var(--gc-ok);
+  color: var(--gc-ok);
 }
 
 .gc-badge-warn {
-  border-color: #b26a00;
-  color: #b26a00;
+  border-color: var(--gc-warn);
+  color: var(--gc-warn);
 }
 
 .gc-badge-danger {
@@ -974,18 +1268,6 @@ h3 {
 
 .gc-badge-muted {
   color: var(--gc-muted);
-}
-
-@media (prefers-color-scheme: dark) {
-  .gc-badge-ok {
-    border-color: #6fcf76;
-    color: #6fcf76;
-  }
-
-  .gc-badge-warn {
-    border-color: #f0b35a;
-    color: #f0b35a;
-  }
 }
 
 .gc-title-line {
@@ -1018,11 +1300,12 @@ h3 {
 .gc-form input[type="number"],
 .gc-form input[type="date"] {
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
-  background: var(--gc-bg);
+  border: 1px solid var(--gc-field-border);
+  border-radius: var(--gc-radius-control);
+  background: var(--gc-field-bg);
   color: var(--gc-text);
   font: inherit;
+  font-variant-numeric: tabular-nums;
 }
 
 .gc-setting-row {
@@ -1052,9 +1335,9 @@ h3 {
 .gc-filter input[type="text"],
 .gc-filter input[type="date"] {
   padding: 0.35rem 0.5rem;
-  border: 1px solid var(--gc-border);
-  border-radius: 6px;
-  background: var(--gc-bg);
+  border: 1px solid var(--gc-field-border);
+  border-radius: var(--gc-radius-control);
+  background: var(--gc-field-bg);
   color: var(--gc-text);
   font: inherit;
 }
@@ -1063,8 +1346,17 @@ h3 {
   font-size: 0.9rem;
 }
 
+/* 로그 목록의 메시지는 한 줄로 보여 주고 넘치면 말줄임표를 붙인다. 전체 내용은 상세 화면에 있다. */
 .gc-log-message {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.gc-log-message a {
+  display: block;
+  max-width: 32rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .gc-log-detail {
@@ -1111,18 +1403,18 @@ h3 {
   color-scheme: light dark;
   color: var(--gc-text);
   background: var(--gc-surface);
-  border: 1px solid var(--gc-border);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--gc-border-strong);
+  border-radius: var(--gc-radius-card);
+  box-shadow: var(--gc-shadow-dialog);
 }
 
 .gc-dialog::backdrop {
-  background: rgba(16, 20, 27, 0.65);
+  background: var(--gc-backdrop);
 }
 
+/* 제목 줄은 열린 팝업에서만 위에 붙는다. (목록 화면에는 닫힌 생성 팝업과 관리 팝업이 함께 들어 있다) */
 .gc-dialog-head {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -1131,6 +1423,11 @@ h3 {
   padding: 0.85rem 1.25rem;
   background: var(--gc-surface);
   border-bottom: 1px solid var(--gc-border);
+}
+
+.gc-dialog[open] .gc-dialog-head {
+  position: sticky;
+  top: 0;
 }
 
 .gc-dialog-head h2 {
@@ -1192,8 +1489,8 @@ h3 {
 
 .gc-lang select {
   padding: 0.2rem 0.4rem;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 6px;
+  border: 1px solid var(--gc-header-field);
+  border-radius: var(--gc-radius-control);
   background: transparent;
   color: var(--gc-header-text);
   font: inherit;
@@ -1201,7 +1498,11 @@ h3 {
   cursor: pointer;
 }
 
+.gc-lang select:hover {
+  background: var(--gc-header-hover);
+}
+
 .gc-lang option {
-  color: #1f2328;
-  background: #ffffff;
+  color: var(--gc-text);
+  background: var(--gc-surface);
 }

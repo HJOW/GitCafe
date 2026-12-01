@@ -1,6 +1,8 @@
 <section class="gc-card gc-notice" aria-label="{{#common.home.notice}}">
-  <p class="gc-notice-label"><a href="/board/{{boardNo}}">{{#common.home.notice}}</a></p>
   <h1><a class="gc-notice-title" href="/board/{{boardNo}}/{{postNo}}">{{title}}</a></h1>
   <div class="gc-markdown">{{{body}}}</div>
-  <p class="gc-muted gc-small">{{author}} · {{date}}</p>
+  <div class="gc-notice-foot">
+    <p class="gc-muted gc-small">{{author}} · {{date}}</p>
+    <p class="gc-notice-label"><a href="/board/{{boardNo}}">{{#common.home.notice}}</a></p>
+  </div>
 </section>
