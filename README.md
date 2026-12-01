@@ -74,7 +74,7 @@ mvn package
 java -jar target/gitcafe.jar
 ```
 
-Then open `http://localhost:8080/` in a browser.
+Then open `http://localhost:9905/` in a browser.
 
 `mvn package` puts `run.sh` and `run.bat` next to the jar. Both forward startup options and use the same
 `JAVA_HOME`, `JAVA_OPTS` and `GITCAFE_JAR` environment variables as the backup and restore scripts.
@@ -85,7 +85,7 @@ target\run.bat -p 9901
 java -jar target/gitcafe.jar --port=9901
 ```
 
-By default GitCafe listens on port `8080` on all network interfaces (`0.0.0.0`).
+By default GitCafe listens on port `9905` on all network interfaces (`0.0.0.0`).
 To change this, save new values on the Administration > Settings page, or stop GitCafe and edit `server.port` and `server.bind`
 in `~/.gitcafe/gitcafe.properties`. Either way, restart GitCafe to apply them. The file is created with default values on the first run.
 

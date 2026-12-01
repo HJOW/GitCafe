@@ -87,7 +87,7 @@ public final class IntegrationProbe {
         home.ensureDirectories();
         LogSetup.init(home);
         ServerConfig config = ServerConfig.load(home);
-        check("properties 기본 생성", home.getPropertiesFile().isFile() && config.getPort() == 8080
+        check("properties 기본 생성", home.getPropertiesFile().isFile() && config.getPort() == 9905
                 && config.getBindAddress().equals("0.0.0.0"), config.getPort() + " " + config.getBindAddress());
         config.setPort(12345); config.setBindAddress("127.0.0.1"); config.save();
         ServerConfig reloaded = ServerConfig.load(home);

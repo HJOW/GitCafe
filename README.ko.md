@@ -70,9 +70,9 @@ mvn package
 java -jar target/gitcafe.jar
 ```
 
-그다음 브라우저로 `http://localhost:8080/` 에 접속합니다.
+그다음 브라우저로 `http://localhost:9905/` 에 접속합니다.
 
-기본값으로 모든 네트워크 인터페이스(`0.0.0.0`)의 `8080` 포트를 사용합니다.
+기본값으로 모든 네트워크 인터페이스(`0.0.0.0`)의 `9905` 포트를 사용합니다.
 바꾸려면 관리 > 기본 설정 화면에서 저장하거나, GitCafe 를 종료하고 `~/.gitcafe/gitcafe.properties` 의 `server.port`, `server.bind` 값을 고칩니다.
 어느 쪽이든 GitCafe 를 다시 시작해야 적용됩니다. 이 파일은 처음 실행할 때 기본값으로 만들어집니다.
 

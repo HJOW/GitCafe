@@ -30,7 +30,7 @@ import javax.net.ssl.SSLServerSocket;
  *
  * <p>사용법</p>
  * <pre>
- * HttpServer server = new HttpServer("0.0.0.0", 8080, handler);
+ * HttpServer server = new HttpServer("0.0.0.0", 9905, handler);
  * server.start();   // 포트를 열고 요청을 받기 시작한다.
  * ...
  * server.stop();    // 포트를 닫고 진행 중인 연결을 정리한다.

@@ -21,8 +21,8 @@ import java.util.logging.Logger;
  */
 public final class ServerConfig {
 
-    /** 포트 기본값. */
-    public static final int DEFAULT_PORT = 8080;
+    /** 포트 기본값. 기동 매개변수(-p)도 설정 파일의 포트도 없을 때 쓴다. */
+    public static final int DEFAULT_PORT = 9905;
 
     /** 바인딩 주소 기본값. (모든 네트워크 인터페이스) */
     public static final String DEFAULT_BIND_ADDRESS = "0.0.0.0";

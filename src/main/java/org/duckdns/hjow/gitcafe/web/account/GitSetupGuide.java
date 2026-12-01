@@ -130,7 +130,7 @@ public final class GitSetupGuide {
      * 화면에 보여줄 때는 화면 언어를 받는 {@link #commands(Lang, Shell, String, String, String, String, String, String)} 를 쓴다.
      *
      * @param shell    셸 종류
-     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:8080, 끝에 / 없음)
+     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:9905, 끝에 / 없음)
      * @param nickname 닉네임. null 이면 자리 표시를 넣는다.
      * @param email    이메일. null 이거나 비어 있으면 자리 표시를 넣는다.
      * @param userId   로그인 ID
@@ -149,7 +149,7 @@ public final class GitSetupGuide {
      *
      * @param lang     자리 표시에 쓸 화면 언어. null 이면 기본 언어.
      * @param shell    셸 종류
-     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:8080, 끝에 / 없음)
+     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:9905, 끝에 / 없음)
      * @param nickname 닉네임. null 이면 자리 표시를 넣는다.
      * @param email    이메일. null 이거나 비어 있으면 자리 표시를 넣는다.
      * @param userId   로그인 ID
