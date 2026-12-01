@@ -7,6 +7,9 @@
  * - data-copy="요소id" 가 붙은 버튼을 누르면 그 요소의 글자를 클립보드에 복사한다.
  * - 상단 바의 언어 선택(#gc-lang-select)을 바꾸면 localStorage(gitcafe.lang)에 저장하고, 서버가 읽을 수 있게
  *   같은 값을 GCLANG 쿠키에 넣은 뒤 화면을 다시 연다. 쿠키가 없어졌으면 localStorage 의 값으로 다시 넣는다.
+ * - 상단 바의 밝은/어두운 화면 토글(#gc-theme-toggle)을 누르면 html 의 data-theme 를 바꾸고 localStorage(gitcafe.theme)와
+ *   GCTHEME 쿠키에 저장한다. (서버가 다음 화면부터 data-theme 를 넣어 깜빡이지 않게 함) 고른 밝기가 운영체제 설정과 같아지면
+ *   저장을 지우고 다시 운영체제 설정을 따른다. 처음에는 아무것도 저장하지 않으므로 운영체제 설정을 따른다.
  * - 관리 화면의 레이어 팝업(dialog.gc-dialog)
  *   - data-dialog-open="요소id" 버튼을 누르면 그 팝업을 연다. (생성 팝업)
  *   - data-dialog-auto 가 붙은 팝업은 화면을 열자마자 연다. (항목 주소로 들어온 화면, 입력 오류로 다시 그린 화면)
@@ -130,6 +133,120 @@
     writeLangCookie(select.value);
     reloadInLanguage();
   });
+
+  // ---- 밝은/어두운 화면 ----
+  var THEME_STORAGE_KEY = 'gitcafe.theme';
+  var THEME_COOKIE = 'GCTHEME';
+  var root = document.documentElement;
+  var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var themeToggle = document.getElementById('gc-theme-toggle');
+
+  function isTheme(theme) {
+    return theme === 'light' || theme === 'dark';
+  }
+
+  // 운영체제(브라우저)의 밝기 설정
+  function systemTheme() {
+    return darkQuery && darkQuery.matches ? 'dark' : 'light';
+  }
+
+  // 사용자가 고른 밝기. 고르지 않았으면 null. (서버가 쿠키를 보고 넣었거나 스크립트가 넣은 data-theme)
+  function chosenTheme() {
+    var theme = root.getAttribute('data-theme');
+    return isTheme(theme) ? theme : null;
+  }
+
+  // 지금 화면에 보이는 밝기
+  function currentTheme() {
+    return chosenTheme() || systemTheme();
+  }
+
+  function readStoredTheme() {
+    try {
+      return window.localStorage.getItem(THEME_STORAGE_KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function storeTheme(theme) {
+    try {
+      if (theme) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      } else {
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+      }
+    } catch (e) {
+      // localStorage 를 쓸 수 없어도 쿠키로 다음 화면에 이어진다.
+    }
+  }
+
+  function readThemeCookie() {
+    var match = document.cookie.match(/(?:^|;\s*)GCTHEME=([a-z]+)/);
+    return match ? match[1] : null;
+  }
+
+  function writeThemeCookie(theme) {
+    var secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = THEME_COOKIE + '=' + (theme || '') + '; Path=/; Max-Age=' + (theme ? '31536000' : '0')
+        + '; SameSite=Lax' + secure;
+  }
+
+  // 버튼의 눌림 상태(어두운 화면이면 눌림)와 마우스를 올렸을 때의 설명을 지금 밝기에 맞춘다. 아이콘은 CSS 토큰이 바꾼다.
+  function updateThemeToggle() {
+    if (!themeToggle) {
+      return;
+    }
+    var dark = currentTheme() === 'dark';
+    themeToggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    themeToggle.title = themeToggle.getAttribute(dark ? 'data-title-light' : 'data-title-dark') || themeToggle.title;
+  }
+
+  // 밝기를 고른다. null 이면 고른 것을 지우고 운영체제 설정을 따른다.
+  function chooseTheme(theme) {
+    if (theme) {
+      root.setAttribute('data-theme', theme);
+    } else {
+      root.removeAttribute('data-theme');
+    }
+    storeTheme(theme);
+    writeThemeCookie(theme);
+    updateThemeToggle();
+  }
+
+  // localStorage 에 고른 밝기가 있는데 쿠키가 없어졌거나 다르면 화면과 쿠키를 맞춘다.
+  // 반대로 쿠키(서버가 넣은 data-theme)만 남아 있으면 localStorage 에도 적어 둔다.
+  (function syncTheme() {
+    var stored = readStoredTheme();
+    if (isTheme(stored)) {
+      if (chosenTheme() !== stored) {
+        root.setAttribute('data-theme', stored);
+      }
+      if (readThemeCookie() !== stored) {
+        writeThemeCookie(stored);
+      }
+    } else if (chosenTheme()) {
+      storeTheme(chosenTheme());
+    }
+  })();
+
+  if (themeToggle) {
+    themeToggle.hidden = false;
+    updateThemeToggle();
+    themeToggle.addEventListener('click', function () {
+      var next = currentTheme() === 'dark' ? 'light' : 'dark';
+      // 운영체제 설정과 같은 밝기로 돌아오면 고른 것을 지워 다시 운영체제 설정을 따른다.
+      chooseTheme(next === systemTheme() ? null : next);
+    });
+    if (darkQuery) {
+      // 운영체제 밝기가 바뀌면 (고른 것이 없을 때 화면이 따라 바뀌므로) 버튼 상태도 맞춘다.
+      if (typeof darkQuery.addEventListener === 'function') {
+        darkQuery.addEventListener('change', updateThemeToggle);
+      } else if (typeof darkQuery.addListener === 'function') {
+        darkQuery.addListener(updateThemeToggle);
+      }
+    }
+  }
 
   // data-confirm 속성이 있는 폼은 제출 전에 확인을 받는다.
   document.addEventListener('submit', function (event) {

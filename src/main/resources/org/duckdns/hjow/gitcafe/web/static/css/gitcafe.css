@@ -64,10 +64,62 @@
   --gc-radius-chip: 999px;
   --gc-dur-micro: 120ms;
   --gc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 토글 버튼: 밝은 화면에서는 달 모양(누르면 어두운 화면으로) */
+  --gc-theme-icon-moon: block;
+  --gc-theme-icon-sun: none;
+}
+
+/* 어두운 화면 토큰은 두 곳에 같은 값으로 둔다. 고칠 때는 두 블록을 함께 고친다. (web_test.py 가 두 블록이 같은지 확인한다)
+   1) 사용자가 상단 바의 토글 버튼으로 어두운 화면을 고른 경우: html 의 data-theme="dark"
+   2) 고르지 않았고(또는 밝은 화면을 고르지 않았고) 운영체제가 어두운 모드인 경우 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* 어두운 화면: 기술적인 그래파이트 (Console). 땅, 패널, 가장 깊은 단(코드, 입력칸, 상단 바)의 세 단계 */
+  --gc-bg: #0d1013;             /* oklch(17% 0.008 250) */
+  --gc-surface: #15191c;        /* 패널 oklch(21% 0.009 250) */
+  --gc-code-bg: #06080b;        /* 가장 깊은 단 oklch(13.5% 0.007 250) */
+  --gc-text: #eceff2;           /* oklch(95% 0.005 250) */
+  --gc-muted: #9da2a8;          /* oklch(71% 0.01 250) */
+  --gc-border: #2d3135;         /* 헤어라인 oklch(31% 0.01 250) */
+  --gc-border-strong: #484e54;  /* oklch(42% 0.012 250) */
+  --gc-field-border: #757b81;   /* oklch(58% 0.012 250), 3:1 이상 */
+  --gc-field-bg: #06080b;
+  --gc-link: #6ebcfc;           /* 하늘색: 시스템이 기록한 것(파일, ID, 주소) oklch(77% 0.12 245) */
+  --gc-accent: #f7b83d;         /* 호박색: 주 버튼과 현재 선택 oklch(82% 0.15 80) */
+  --gc-accent-soft: #38280a;    /* oklch(29% 0.05 80) */
+  --gc-focus: #f7b83d;
+  --gc-focus-band: #f7b83d;
+  --gc-primary-bg: #f7b83d;
+  --gc-primary-text: #1c0e00;   /* oklch(18% 0.04 75) */
+  --gc-primary-hover: #fbc865;  /* oklch(86% 0.13 82) */
+  --gc-header-bg: #06080b;
+  --gc-header-text: #eceff2;
+  --gc-header-muted: #9da2a8;
+  --gc-header-hover: #15191c;
+  --gc-header-field: #757b81;
+  --gc-danger: #f66d67;         /* oklch(70% 0.17 25) */
+  --gc-danger-text: #1b0a09;    /* oklch(17% 0.03 25) */
+  --gc-danger-soft: #2f1a18;    /* oklch(24.5% 0.035 25) */
+  --gc-ok: #61cb7c;             /* oklch(76% 0.15 150) */
+  --gc-ok-soft: #162519;        /* oklch(24.5% 0.03 150) */
+  --gc-warn: #f3ae58;           /* oklch(80% 0.13 70) */
+  --gc-backdrop: #010202b3;
+  /* 그림자, 빛, 들림 없음. 면은 헤어라인으로만 나눈다. */
+  --gc-shadow-control: none;
+  --gc-shadow-card: none;
+  --gc-shadow-pop: none;
+  --gc-shadow-dialog: none;
+  --gc-lift: 0px;
+  --gc-radius-card: 10px;
+  --gc-radius-control: 6px;
+  --gc-radius-chip: 4px;
+  /* 토글 버튼: 어두운 화면에서는 해 모양(누르면 밝은 화면으로) */
+  --gc-theme-icon-moon: none;
+  --gc-theme-icon-sun: block;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     /* 어두운 화면: 기술적인 그래파이트 (Console). 땅, 패널, 가장 깊은 단(코드, 입력칸, 상단 바)의 세 단계 */
     --gc-bg: #0d1013;             /* oklch(17% 0.008 250) */
@@ -108,6 +160,9 @@
     --gc-radius-card: 10px;
     --gc-radius-control: 6px;
     --gc-radius-chip: 4px;
+    /* 토글 버튼: 어두운 화면에서는 해 모양(누르면 밝은 화면으로) */
+    --gc-theme-icon-moon: none;
+    --gc-theme-icon-sun: block;
   }
 }
 
@@ -336,7 +391,6 @@ pre code {
   width: min(42rem, calc(100% - 2rem));
   max-height: calc(100% - 2rem);
   padding: 1.25rem;
-  color-scheme: light dark;
   color: var(--gc-text);
   background: var(--gc-surface);
   border: 1px solid var(--gc-border);
@@ -1400,7 +1454,6 @@ h3 {
   max-height: calc(100% - 2rem);
   padding: 0;
   overflow: auto;
-  color-scheme: light dark;
   color: var(--gc-text);
   background: var(--gc-surface);
   border: 1px solid var(--gc-border-strong);
@@ -1478,9 +1531,12 @@ h3 {
   margin-bottom: 0;
 }
 
-/* 언어 선택 (상단 바 오른쪽) */
+/* 언어 선택과 밝은/어두운 화면 토글 (상단 바 오른쪽) */
 .gc-lang {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .gc-userbox + .gc-lang {
@@ -1505,4 +1561,40 @@ h3 {
 .gc-lang option {
   color: var(--gc-text);
   background: var(--gc-surface);
+}
+
+/* 밝은/어두운 화면 토글 버튼. 스크립트가 켜질 때만 보인다. (hidden 을 스크립트가 지움) 아이콘은 지금 밝기에 따라 토큰으로 바뀐다. */
+.gc-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--gc-header-field);
+  border-radius: var(--gc-radius-control);
+  background: transparent;
+  color: var(--gc-header-text);
+  cursor: pointer;
+  transition: background-color var(--gc-dur-micro) var(--gc-ease-out), transform var(--gc-dur-micro) var(--gc-ease-out);
+}
+
+.gc-theme-toggle[hidden] {
+  display: none;
+}
+
+.gc-theme-toggle:hover {
+  background: var(--gc-header-hover);
+}
+
+.gc-theme-toggle:active {
+  transform: translateY(1px);
+}
+
+.gc-theme-moon {
+  display: var(--gc-theme-icon-moon);
+}
+
+.gc-theme-sun {
+  display: var(--gc-theme-icon-sun);
 }

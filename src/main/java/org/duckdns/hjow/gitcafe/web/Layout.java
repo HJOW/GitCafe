@@ -75,8 +75,8 @@ public final class Layout {
     public String page(HttpRequest request, String title, String contentHtml) throws SQLException {
         User user = Web.user(request);
         String nav = user == null ? "" : navigation(request, user);
-        return renderer.render(Web.lang(request), title, nav, flashHtml(Web.session(request)) + contentHtml,
-                Web.reloadUrl(request));
+        return renderer.render(Web.lang(request), Web.theme(request), title, nav,
+                flashHtml(Web.session(request)) + contentHtml, Web.reloadUrl(request));
     }
 
     /**

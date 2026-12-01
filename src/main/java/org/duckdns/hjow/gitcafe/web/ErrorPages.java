@@ -78,7 +78,7 @@ public final class ErrorPages {
         values.put("title", title);
         values.put("message", text);
         String content = Template.load(ERROR_TEMPLATE).render(values, lang);
-        response.sendHtml(status, pageRenderer.render(lang, title, "", content, Web.reloadUrl(request)));
+        response.sendHtml(status, pageRenderer.render(lang, Web.theme(request), title, "", content, Web.reloadUrl(request)));
     }
 
     /**

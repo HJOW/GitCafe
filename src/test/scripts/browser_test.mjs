@@ -118,11 +118,21 @@ async function clickAt(selector) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
 }
-async function pressKey(name, keyCode) {
+async function pressKey(name, keyCode, text) {
   const key = { key: name, code: name, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
-  await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown' }, key));
+  // text 를 주면 글자 입력(keypress)도 함께 일어난다. 버튼을 Enter 로 누를 때 필요하다.
+  await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown' }, key, text ? { text } : {}));
   await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
 }
+// 밝은/어두운 화면 토글 상태: html 의 data-theme, 버튼(보임, 눌림, 설명, 언어 선택 오른쪽인지, 아이콘), 저장 값, 바탕색
+const themeState = `(() => { const b = document.getElementById('gc-theme-toggle'); const icon = (c) => b ? getComputedStyle(b.querySelector(c)).display : null;
+  return { attr: document.documentElement.getAttribute('data-theme'), pressed: b && b.getAttribute('aria-pressed'),
+    shown: !!b && !b.hidden && b.getClientRects().length > 0, title: b && b.title,
+    right: !!b && b.getBoundingClientRect().left >= document.getElementById('gc-lang-select').getBoundingClientRect().right,
+    moon: icon('.gc-theme-moon'), sun: icon('.gc-theme-sun'), bg: getComputedStyle(document.body).backgroundColor,
+    stored: localStorage.getItem('gitcafe.theme'), cookie: (document.cookie.match(/(?:^|;\\s*)GCTHEME=([a-z]+)/) || [])[1] || null }; })()`;
+const LIGHT_BG = 'rgb(244, 238, 233)';
+const DARK_BG = 'rgb(13, 16, 19)';
 async function pressEscape() {
   await pressKey('Escape', 27);
 }
@@ -249,6 +259,45 @@ async function scenario() {
   check('키보드(왼쪽 화살표)로 모든 저장소 탭으로 돌아가고 탭에 초점 표시', tabs.global && !tabs.repo && tabs.checked === 'global'
     && await js(`getComputedStyle(document.querySelector('label[for="gc-guide-tab-global"]')).outlineStyle === 'solid'`), tabs);
   await shot('00-profile-guide-global');
+
+  // ---- 밝은/어두운 화면 토글 (단계 17). 기본은 운영체제 설정을 따른다 ----
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await go('/me');
+  let th = await js(themeState);
+  check('토글 버튼: 스크립트가 켜면 언어 선택 오른쪽에 보임, 처음에는 운영체제 설정(밝음)을 따름', th.shown && th.right
+    && th.attr === null && th.pressed === 'false' && th.bg === LIGHT_BG && th.moon === 'block' && th.sun === 'none'
+    && th.title === '어두운 화면으로 바꾸기' && th.stored === null && th.cookie === null, th);
+  await clickAt('#gc-theme-toggle');
+  th = await js(themeState);
+  check('누르면 어두운 화면: data-theme, 눌림, localStorage, 쿠키, 바탕색, 해 아이콘, 설명', th.attr === 'dark' && th.pressed === 'true'
+    && th.stored === 'dark' && th.cookie === 'dark' && th.bg === DARK_BG && th.sun === 'block' && th.moon === 'none'
+    && th.title === '밝은 화면으로 바꾸기', th);
+  await js(`window.scrollTo(0, 0), true`);
+  await shot('00-theme-dark-chosen');
+  const served = await js(`fetch(location.href, { credentials: 'same-origin' }).then((r) => r.text())
+    .then((t) => /<html [^>]*data-theme="dark"/.test(t))`);
+  await go('/me');
+  th = await js(themeState);
+  check('다시 열면 서버가 쿠키를 보고 data-theme="dark" 를 넣음 (처음부터 어두운 화면)', served && th.attr === 'dark' && th.bg === DARK_BG,
+    { served, th });
+  await clickAt('#gc-theme-toggle');
+  th = await js(themeState);
+  check('다시 누르면 운영체제 설정(밝음)과 같아지므로 고른 것을 지움', th.attr === null && th.stored === null && th.cookie === null
+    && th.bg === LIGHT_BG && th.pressed === 'false', th);
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  check('고른 것이 없으면 운영체제가 어두운 모드일 때 어두운 화면, 버튼도 눌림으로 바뀜',
+    await waitFor(`(${themeState}).pressed === 'true'`) && (th = await js(themeState)).bg === DARK_BG && th.attr === null, th);
+  await js(`document.getElementById('gc-theme-toggle').focus(), true`);
+  await pressKey('Enter', 13, '\r');
+  th = await js(themeState);
+  check('키보드(Enter)로 밝은 화면을 고름: 운영체제(어두움)와 다르므로 data-theme="light" 로 저장', th.attr === 'light' && th.stored === 'light'
+    && th.cookie === 'light' && th.bg === LIGHT_BG && th.pressed === 'false', th);
+  check('토글 버튼의 키보드 초점 표시', await js(`getComputedStyle(document.getElementById('gc-theme-toggle')).outlineStyle === 'solid'`));
+  await shot('00-theme-light-chosen-on-dark-os');
+  await pressKey('Enter', 13, '\r');
+  th = await js(themeState);
+  check('다시 누르면 운영체제 설정(어두움)으로 돌아감', th.attr === null && th.stored === null && th.cookie === null && th.bg === DARK_BG, th);
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 
   // ---- 사용자 관리 ----
   await go('/admin/users');

@@ -40,6 +40,19 @@ public final class Web {
     /** 폼에서 CSRF 토큰을 보내는 숨은 입력칸의 이름. */
     public static final String CSRF_FIELD = "_csrf";
 
+    /**
+     * 사용자가 고른 화면 밝기를 기억하는 쿠키 이름. 값은 {@link #THEME_LIGHT} 또는 {@link #THEME_DARK} 이다.
+     * 화면 스크립트가 localStorage(gitcafe.theme)와 함께 넣고, 서버는 다음 화면의 html 요소에 data-theme 속성으로 옮겨
+     * 화면이 처음 그려질 때부터 고른 밝기로 보이게 한다. (스크립트를 기다리면 잠깐 다른 밝기로 깜빡인다)
+     */
+    public static final String THEME_COOKIE = "GCTHEME";
+
+    /** 밝은 화면을 고른 값. */
+    public static final String THEME_LIGHT = "light";
+
+    /** 어두운 화면을 고른 값. */
+    public static final String THEME_DARK = "dark";
+
     /** 이동 주소로 받아들이는 최대 길이. */
     private static final int MAX_REDIRECT_LENGTH = 2000;
 
@@ -133,6 +146,19 @@ public final class Web {
      */
     public static String label(HttpRequest request, Enum<?> value) {
         return t(request, "label." + value.getDeclaringClass().getSimpleName() + "." + value.name());
+    }
+
+    /**
+     * 사용자가 상단 바의 토글 버튼으로 고른 화면 밝기를 반환한다. 쿠키({@link #THEME_COOKIE})는 화면 스크립트(gitcafe.js)가 넣는다.
+     * 고른 적이 없거나 알 수 없는 값이면 null 이고, 이때 화면은 운영체제의 밝은/어두운 설정을 따른다.
+     * 사용법: {@code pageRenderer.render(Web.lang(request), Web.theme(request), ...)}
+     *
+     * @param request 요청
+     * @return {@link #THEME_LIGHT}, {@link #THEME_DARK} 또는 null
+     */
+    public static String theme(HttpRequest request) {
+        String value = request.getCookie(THEME_COOKIE);
+        return THEME_LIGHT.equals(value) || THEME_DARK.equals(value) ? value : null;
     }
 
     /**

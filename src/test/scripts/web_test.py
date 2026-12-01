@@ -2252,6 +2252,56 @@ def stage_security():
 
 
 # =============================================================================================
+def css_block(css, selector):
+    """CSS 에서 selector 로 시작하는 블록의 선언을 주석과 공백을 지운 목록으로 돌려준다. (중첩 괄호가 없는 블록용)"""
+    start = css.index(selector + ' {') + len(selector) + 2
+    body = css[start:css.index('}', start)]
+    body = re.sub(r'/\*.*?\*/', '', body, flags=re.S)
+    return [d.strip() for d in body.split(';') if d.strip()]
+
+
+def stage_theme():
+    print('== 밝은/어두운 화면 토글 (단계 17)')
+    m = logged_in_client(MASTER_ID, MASTER_PW)
+    r = m.get('/me')
+    check('토글 버튼: 언어 선택 오른쪽, 스크립트가 켤 때까지 숨김, 눌림 상태와 설명', r.status == 200
+          and re.search(r'<select id="gc-lang-select"[^>]*>.*?</select>\s*<button type="button" id="gc-theme-toggle" class="gc-theme-toggle"'
+                        r' aria-pressed="false" aria-label="어두운 화면"\s+title="어두운 화면으로 바꾸기" data-title-dark="어두운 화면으로 바꾸기"'
+                        r' data-title-light="밝은 화면으로 바꾸기" hidden>', r.body, re.S) is not None
+          and 'class="gc-theme-moon"' in r.body and 'class="gc-theme-sun"' in r.body, r.status)
+    check('고른 밝기가 없으면 html 에 data-theme 없음 (운영체제 설정을 따름)', 'data-theme=' not in r.body.split('>', 2)[1], '')
+    for value in ('dark', 'light'):
+        m.cookies['GCTHEME'] = value
+        r = m.get('/me')
+        check('GCTHEME=%s 쿠키이면 html 에 data-theme="%s"' % (value, value),
+              re.search(r'<html lang="ko" data-reload-url="/me" data-theme="%s">' % value, r.body) is not None, '')
+    for value in ('blue', '%22%3E%3Cscript%3E', ''):
+        m.cookies['GCTHEME'] = value
+        check('알 수 없는 GCTHEME 값은 무시: ' + repr(value), 'data-theme=' not in m.get('/me').body.split('>', 2)[1], '')
+    m.cookies['GCTHEME'] = 'dark'
+    r = m.get('/no/such/page')
+    check('오류 화면도 고른 밝기를 따름', r.status == 404 and 'data-theme="dark"' in r.body.split('>', 2)[1], r.status)
+    m.cookies.pop('GCTHEME', None)
+    c = Client()
+    c.cookies['GCTHEME'] = 'dark'
+    check('로그인 전 화면(로그인)도 고른 밝기를 따름', 'data-theme="dark"' in c.get('/login').body.split('>', 2)[1], '')
+    e = Client()
+    e.headers['Accept-Language'] = 'en-US,en;q=0.9'
+    r = e.get('/login')
+    check('영어 화면의 토글 버튼 이름과 설명', 'aria-label="Dark theme"' in r.body
+          and 'data-title-dark="Switch to the dark theme"' in r.body and 'data-title-light="Switch to the light theme"' in r.body, '')
+    css = Client().get('/static/css/gitcafe.css').body
+    forced, system = css_block(css, ':root[data-theme="dark"]'), css_block(css, ':root:not([data-theme="light"])')
+    check('어두운 화면 토큰: 고른 경우(data-theme)와 운영체제 설정(media)의 두 블록이 같음', forced == system and len(forced) > 30,
+          sorted(set(forced) ^ set(system)))
+    check('운영체제 설정 블록은 prefers-color-scheme: dark 안에 있음',
+          re.search(r'@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{', css) is not None, '')
+    check('팝업은 :root 의 color-scheme 을 물려받음 (light dark 고정 없음)', 'color-scheme: light dark' not in css, '')
+    js = Client().get('/static/js/gitcafe.js').body
+    check('토글 스크립트: localStorage(gitcafe.theme)와 GCTHEME 쿠키', "THEME_STORAGE_KEY = 'gitcafe.theme'" in js
+          and "THEME_COOKIE = 'GCTHEME'" in js, '')
+
+
 def final_checks():
     print('== 마무리 검사')
     check('ERROR 로그 없음', log_count('%', 'ERROR') == 0, q("SELECT MESSAGE FROM GC_LOG WHERE LOG_TYPE='ERROR'"))
@@ -2270,6 +2320,7 @@ try:
     stage8_logs()
     stage_i18n()
     stage_i18n_sweep()
+    stage_theme()
     stage_security()
     final_checks()
 except Exception as e:
