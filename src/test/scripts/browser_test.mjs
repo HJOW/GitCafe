@@ -267,6 +267,12 @@ async function scenario() {
   check('토글 버튼: 스크립트가 켜면 언어 선택 오른쪽에 보임, 처음에는 운영체제 설정(밝음)을 따름', th.shown && th.right
     && th.attr === null && th.pressed === 'false' && th.bg === LIGHT_BG && th.moon === 'block' && th.sun === 'none'
     && th.title === '어두운 화면으로 바꾸기' && th.stored === null && th.cookie === null, th);
+  const pair = await js(`(() => { const s = document.getElementById('gc-lang-select').getBoundingClientRect();
+    const b = document.getElementById('gc-theme-toggle').getBoundingClientRect();
+    return { selectTop: s.top, selectHeight: s.height, toggleTop: b.top, toggleHeight: b.height,
+      padding: getComputedStyle(document.getElementById('gc-lang-select')).paddingTop }; })()`);
+  check('언어 선택 상자와 토글 버튼은 높이와 위치가 같음 (상자 안 한글 아랫부분이 잘리지 않게 위아래 여백 없음)',
+    Math.abs(pair.selectHeight - pair.toggleHeight) < 0.5 && Math.abs(pair.selectTop - pair.toggleTop) < 0.5 && pair.padding === '0px', pair);
   await clickAt('#gc-theme-toggle');
   th = await js(themeState);
   check('누르면 어두운 화면: data-theme, 눌림, localStorage, 쿠키, 바탕색, 해 아이콘, 설명', th.attr === 'dark' && th.pressed === 'true'

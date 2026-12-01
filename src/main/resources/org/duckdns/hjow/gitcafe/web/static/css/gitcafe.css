@@ -62,6 +62,7 @@
   --gc-radius-card: 8px;
   --gc-radius-control: 6px;
   --gc-radius-chip: 999px;
+  --gc-header-control: 2rem;      /* 상단 바 오른쪽의 언어 선택 상자와 밝기 토글 버튼의 높이 (둘을 같게) */
   --gc-dur-micro: 120ms;
   --gc-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   /* 토글 버튼: 밝은 화면에서는 달 모양(누르면 어두운 화면으로) */
@@ -1543,8 +1544,12 @@ h3 {
   margin-left: 0;
 }
 
+/* 높이를 토글 버튼과 같게 고정하고 위아래 여백은 두지 않는다. 글자는 브라우저가 상자 가운데에 놓는다.
+   (전에는 위아래 여백 0.2rem 에 높이가 글꼴로 정해져, 화면 배율에 따라 한글 아랫부분이 잘렸다) */
 .gc-lang select {
-  padding: 0.2rem 0.4rem;
+  height: var(--gc-header-control);
+  padding: 0 0.4rem;
+  line-height: normal;
   border: 1px solid var(--gc-header-field);
   border-radius: var(--gc-radius-control);
   background: transparent;
@@ -1568,8 +1573,8 @@ h3 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--gc-header-control);
+  height: var(--gc-header-control);
   padding: 0;
   border: 1px solid var(--gc-header-field);
   border-radius: var(--gc-radius-control);
