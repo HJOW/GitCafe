@@ -168,7 +168,7 @@ public final class WebProbe {
         check("ID 규칙", Validators.checkUserId("ab_9") == null && Validators.checkUserId("abc") != null
                 && Validators.checkUserId("한글아이디") != null && Validators.checkUserId("a-bc") != null
                 && Validators.checkUserId(repeat('a', 40)) == null && Validators.checkUserId(repeat('a', 41)) != null, null);
-        check("비밀번호 규칙", Validators.checkPassword("1234567") != null && Validators.checkPassword("12345678") == null
+        check("비밀번호 규칙 (6~128자)", Validators.checkPassword("12345") != null && Validators.checkPassword("123456") == null
                 && Validators.checkPassword(repeat('p', 129)) != null, null);
         check("닉네임 규칙", Validators.checkNickname("김", false) != null && Validators.checkNickname("김철수", false) == null
                 && Validators.checkNickname("a/b", false) != null && Validators.checkNickname("master", false) != null
@@ -396,8 +396,8 @@ public final class WebProbe {
                 && LanguageFilter.resolve(null, "*") == Lang.EN && LanguageFilter.resolve(null, null) == Lang.KO
                 && LanguageFilter.resolve(null, "  ") == Lang.KO && LanguageFilter.resolve(null, "en;q=abc,ko;q=0") == Lang.EN, null);
         check("문구 자리 값: 따옴표 그대로, 범위 밖 자리는 그대로", Messages.get(Lang.KO, "repo.perm.noSuchUser", "a'b").equals(
-                "ID 가 a'b 인 사용자가 없습니다.") && Messages.get(Lang.EN, "common.validate.passwordLength", 8, 128)
-                .equals("Enter a password of 8 to 128 characters."), Messages.get(Lang.EN, "common.validate.passwordLength", 8, 128));
+                "ID 가 a'b 인 사용자가 없습니다.") && Messages.get(Lang.EN, "common.validate.passwordLength", 6, 128)
+                .equals("Enter a password of 6 to 128 characters."), Messages.get(Lang.EN, "common.validate.passwordLength", 6, 128));
         check("없는 문구 키는 키 그대로", Messages.get(Lang.EN, "no.such.key").equals("no.such.key")
                 && Messages.missingKeys().contains("en:no.such.key"), null);
         Set<String> ko = Messages.keys(Lang.KO);

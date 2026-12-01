@@ -178,9 +178,9 @@ async function scenario() {
 
   // 초기설정과 로그인
   await go('/');
-  await fill('form[action="/setup"]', { userId: 'master', password: 'master-pass-1', passwordConfirm: 'master-pass-1' });
+  await fill('form[action="/setup"]', { userId: 'master', password: 'mstr6p', passwordConfirm: 'mstr6p' });
   await submit('form[action="/setup"]');
-  await fill('form[action="/login"]', { userId: 'master', password: 'master-pass-1' });
+  await fill('form[action="/login"]', { userId: 'master', password: 'mstr6p' });
   await submit('form[action="/login"]');
   check('초기설정 후 로그인', (await path()) === '/', await path());
 

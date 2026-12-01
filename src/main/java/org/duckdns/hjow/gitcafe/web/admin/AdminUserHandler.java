@@ -636,11 +636,11 @@ public final class AdminUserHandler {
                 + Layout.alert(true, passwordError)
                 + "<form method=\"post\" action=\"" + base + "/password\" class=\"gc-form\">" + csrf
                 + "<label class=\"gc-field\"><span class=\"gc-label\">" + AdminPages.t(request, "admin.users.field.newPassword")
-                + "</span><input type=\"password\" name=\"newPassword\" required minlength=\"8\" maxlength=\"128\""
+                + "</span><input type=\"password\" name=\"newPassword\" required minlength=\"6\" maxlength=\"128\""
                 + " autocomplete=\"new-password\"><span class=\"gc-help\">" + AdminPages.t(request, "admin.users.help.newPassword")
                 + "</span></label><label class=\"gc-field\"><span class=\"gc-label\">"
                 + AdminPages.t(request, "admin.users.field.newPasswordConfirm")
-                + "</span><input type=\"password\" name=\"newPasswordConfirm\" required minlength=\"8\" maxlength=\"128\""
+                + "</span><input type=\"password\" name=\"newPasswordConfirm\" required minlength=\"6\" maxlength=\"128\""
                 + " autocomplete=\"new-password\"></label><label class=\"gc-check\"><input type=\"checkbox\" name=\"revokeToken\""
                 + " value=\"1\" checked> " + AdminPages.t(request, "admin.users.password.revokeToken") + "</label>"
                 + "<div class=\"gc-actions\"><button type=\"submit\" class=\"gc-button\">"

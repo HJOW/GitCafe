@@ -135,6 +135,7 @@ The pages are shown in English or Korean, following your browser's language sett
 To switch, choose a language in the menu at the top right.
 
 1. Start GitCafe and open it in a browser. The setup page appears; choose the master administrator's ID and password.
+   (Passwords for every account must be 6 to 128 characters long, with no composition rules.)
 2. Log in as the master administrator and create user accounts under **Administration > Users**. There is no self sign-up.
 3. Users create repositories from **New repository**, and grant other users read-only or push access in the repository settings.
 4. Each user issues a Git token on the **Profile** page and runs the commands shown there. (See "Using Git with GitCafe" below.)

@@ -18,7 +18,7 @@ GITCAFE_DIR = sys.argv[2]
 fails = 0
 
 MASTER_ID = 'Admin_1'
-MASTER_PW = 'master-pass-1'
+MASTER_PW = 'mstr6p'  # 비밀번호 최소 길이(6자) 그대로로 초기설정한다
 
 
 def check(name, ok, detail=''):
@@ -190,6 +190,8 @@ def stage3():
           0 <= r.body.find('href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&amp;family=Nanum+Gothic+Coding')
           < r.body.find('href="/static/css/gitcafe.css'), '')
     check('화면에 인라인 스크립트/스타일 없음', re.search(r'<script>|onclick=|onsubmit=| style="', r.body) is None, '')
+    check('초기설정 비밀번호 칸은 6자 이상', 'name="password" required minlength="6"' in r.body
+          and 'name="passwordConfirm" required minlength="6"' in r.body and '6자 이상 128자 이하' in r.body)
 
     good = {'userId': MASTER_ID, 'password': MASTER_PW, 'passwordConfirm': MASTER_PW}
     r = anon.post('/setup', good, csrf=False)
@@ -206,7 +208,7 @@ def stage3():
     r = anon.post('/setup', {'userId': '"><b>x', 'password': MASTER_PW, 'passwordConfirm': MASTER_PW})
     check('잘못된 ID 를 다시 보여줄 때 이스케이프', 'value="&quot;&gt;&lt;b&gt;x"' in r.body and '"><b>x' not in r.body, '')
     r = anon.post('/setup', {'userId': MASTER_ID, 'password': 'short', 'passwordConfirm': 'short'})
-    check('짧은 비밀번호 거부', '비밀번호는 8자 이상' in r.body, '')
+    check('짧은 비밀번호 거부 (5자)', '비밀번호는 6자 이상' in r.body, '')
     r = anon.post('/setup', {'userId': MASTER_ID, 'password': MASTER_PW, 'passwordConfirm': MASTER_PW + 'x'})
     check('비밀번호 확인 불일치 거부', '비밀번호 확인이 일치하지 않습니다' in r.body, '')
     check('실패한 초기설정은 테이블도 만들지 않음', q1("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA='PUBLIC'") == '0', '')
@@ -520,15 +522,15 @@ def stage4():
     # --- 비밀번호 변경 ---
     other = logged_in_client('user_two', 'user-two-pass', '127.0.0.2')
     u2.get('/me')
-    r = u2.post('/me/password', {'currentPassword': 'wrong-pass', 'newPassword': 'new-pass-1234', 'newPasswordConfirm': 'new-pass-1234'})
+    r = u2.post('/me/password', {'currentPassword': 'wrong-pass', 'newPassword': 'np6six', 'newPasswordConfirm': 'np6six'})
     check('현재 비밀번호가 틀리면 거부, 오입력으로 기록', '현재 비밀번호가 올바르지 않습니다' in r.body
           and q1("SELECT COUNT(*) FROM GC_LOGIN_FAIL WHERE USER_ID = 'user_two'") == '1'
           and log_count('비밀번호 변경 실패%', 'AUTH') == 1, '')
     r = u2.post('/me/password', {'currentPassword': 'user-two-pass', 'newPassword': 'short', 'newPasswordConfirm': 'short'})
-    check('짧은 새 비밀번호 거부', '비밀번호는 8자 이상' in r.body, '')
-    r = u2.post('/me/password', {'currentPassword': 'user-two-pass', 'newPassword': 'new-pass-1234', 'newPasswordConfirm': 'new-pass-12345'})
+    check('짧은 새 비밀번호 거부', '비밀번호는 6자 이상' in r.body, '')
+    r = u2.post('/me/password', {'currentPassword': 'user-two-pass', 'newPassword': 'np6six', 'newPasswordConfirm': 'np6six7'})
     check('새 비밀번호 확인 불일치 거부', '새 비밀번호 확인이 일치하지 않습니다' in r.body, '')
-    r = u2.post('/me/password', {'currentPassword': 'user-two-pass', 'newPassword': 'new-pass-1234', 'newPasswordConfirm': 'new-pass-1234'})
+    r = u2.post('/me/password', {'currentPassword': 'user-two-pass', 'newPassword': 'np6six', 'newPasswordConfirm': 'np6six'})
     check('비밀번호 변경 성공', r.status == 303 and r.location == '/me', (r.status, r.location))
     r = u2.get('/me')
     # 단계 3 에서 127.0.0.2 로 로그인한 세션도 남아 있으므로 닫힌 세션 수는 1개 이상이다.
@@ -536,7 +538,7 @@ def stage4():
           and re.search(r'세션 [1-9][0-9]*개는 로그아웃', r.body) is not None, r.status)
     r = other.get('/')
     check('다른 곳의 세션은 로그아웃됨', r.status == 303 and r.location == '/login', r.location)
-    check('새 비밀번호로 로그인', login(Client('127.0.0.3'), 'user_two', 'new-pass-1234').status == 303, '')
+    check('새 비밀번호로 로그인', login(Client('127.0.0.3'), 'user_two', 'np6six').status == 303, '')
     check('옛 비밀번호로는 로그인 불가', '올바르지 않습니다' in login(Client('127.0.0.3'), 'user_two', 'user-two-pass').body, '')
     check('ADMIN 로그: 비밀번호 변경', log_count('정보수정: 비밀번호%', 'ADMIN') == 1, '')
     update('DELETE FROM GC_LOGIN_FAIL')
@@ -655,7 +657,7 @@ def enc(path):
 
 def stage5():
     print('== 단계 5. 저장소 (웹)')
-    u2 = logged_in_client('user_two', 'new-pass-1234')
+    u2 = logged_in_client('user_two', 'np6six')
     u3 = logged_in_client('user_three', 'user-three-pass')
     m = logged_in_client(MASTER_ID, MASTER_PW)
     repos_dir = os.path.join(GITCAFE_DIR, 'repos')
@@ -914,7 +916,7 @@ def stage6():
     read = path + '/info/refs?service=git-upload-pack'
     write = path + '/info/refs?service=git-receive-pack'
     receive = path + '/git-receive-pack'
-    owner = logged_in_client('user_two', 'new-pass-1234')
+    owner = logged_in_client('user_two', 'np6six')
     guest = logged_in_client('user_three', 'user-three-pass')
     master = logged_in_client(MASTER_ID, MASTER_PW)
 
@@ -930,7 +932,7 @@ def stage6():
         ('잘못된 Base64', None, {'Authorization': 'Basic !!'}),
         ('잘못된 인증 방식', None, {'Authorization': 'Bearer ignored'}),
         ('없는 ID', ('nobody', owner_token), {}),
-        ('웹 비밀번호', ('user_two', 'new-pass-1234'), {}),
+        ('웹 비밀번호', ('user_two', 'np6six'), {}),
         ('틀린 토큰', ('user_two', '0' * 64), {}),
         ('토큰 미발급', ('user_three', owner_token), {}),
     ]:
@@ -1278,7 +1280,7 @@ def stage8_users():
                            ({'userId': 'BOARD_A'}, '이미 쓰이고 있는 ID'), ({'nickname': 'master'}, 'MASTER 는 마스터 관리자 전용'),
                            ({'nickname': '글쓴이a'}, '닉네임입니다'), ({'nickname': 'a/b'}, '닉네임에는 / 기호'),
                            ({'email': 'BOARD_A@example.com'}, '이메일입니다'), ({'email': 'no-at-sign'}, '@ 기호가 하나'),
-                           ({'email': 'a"b@x.com'}, '이메일에는 따옴표'), ({'password': 'short', 'passwordConfirm': 'short'}, '비밀번호는 8자 이상'),
+                           ({'email': 'a"b@x.com'}, '이메일에는 따옴표'), ({'password': 'short', 'passwordConfirm': 'short'}, '비밀번호는 6자 이상'),
                            ({'passwordConfirm': 'other-pass-1'}, '비밀번호 확인이 일치')]:
         form = dict(good)
         form.update(change)
@@ -1351,7 +1353,7 @@ def stage8_users():
     # --- 비밀번호 변경 ---
     other_session = logged_in_client('made_1', 'made-pass-1', '127.0.0.2')
     r = m.post(base + '/password', {'newPassword': 'short', 'newPasswordConfirm': 'short'})
-    check('비밀번호 변경 거부 (관리 팝업 안에 안내): 짧음', r.status == 200 and '비밀번호는 8자 이상' in dialog_html(r.body))
+    check('비밀번호 변경 거부 (관리 팝업 안에 안내): 짧음', r.status == 200 and '비밀번호는 6자 이상' in dialog_html(r.body))
     r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-x'})
     check('비밀번호 변경 거부: 확인 불일치', r.status == 200 and '확인이 일치하지' in dialog_html(r.body))
     r = m.post(base + '/password', {'newPassword': 'made-pass-2', 'newPasswordConfirm': 'made-pass-2'})
@@ -1408,6 +1410,24 @@ def stage8_users():
         check('일반 사용자의 관리 요청은 403: %s %s' % (method, p), r.status == 403, r.status)
     check('일반 사용자 요청으로 바뀐 것 없음', q1("SELECT COUNT(*) FROM GC_USER WHERE USER_ID = 'Made_1'") == '1'
           and q1("SELECT IS_LOCKED FROM GC_USER WHERE USER_NO = %s" % made_no) == 'FALSE')
+
+    # --- 6자 비밀번호 (최소 길이) ---
+    r = m.get('/admin/users')
+    check('생성 팝업의 비밀번호 칸은 6자 이상', 'name="password" required minlength="6"' in dialog_html(r.body, 'gc-dialog-create'))
+    r = m.post('/admin/users/new', {'userId': 'six_pw', 'nickname': '여섯자', 'email': 'six@example.com',
+                                    'password': 'sixpw1', 'passwordConfirm': 'sixpw1'})
+    six_no = q1("SELECT USER_NO FROM GC_USER WHERE USER_ID = 'six_pw'")
+    check('관리자: 6자 비밀번호로 사용자 생성, 로그인', r.status == 303 and six_no != ''
+          and login(Client(), 'six_pw', 'sixpw1').status == 303, r.status)
+    check('관리 팝업의 새 비밀번호 칸은 6자 이상',
+          'name="newPassword" required minlength="6"' in dialog_html(m.get('/admin/users/%s' % six_no).body))
+    r = m.post('/admin/users/%s/password' % six_no, {'newPassword': 'sixpw2', 'newPasswordConfirm': 'sixpw2'})
+    check('관리자: 6자 비밀번호로 변경, 로그인', r.status == 303 and login(Client(), 'six_pw', 'sixpw2').status == 303, r.status)
+    r = m.post('/admin/users/%s/password' % six_no, {'newPassword': 'abcde', 'newPasswordConfirm': 'abcde'})
+    check('관리자: 5자 비밀번호는 거부', r.status == 200 and '비밀번호는 6자 이상' in dialog_html(r.body))
+    m.post('/admin/users/%s/delete' % six_no, {})
+    check('6자 비밀번호 확인용 사용자 정리', q1("SELECT COUNT(*) FROM GC_USER WHERE USER_ID = 'six_pw'") == '0')
+    update("DELETE FROM GC_LOGIN_FAIL")
     return made_no
 
 

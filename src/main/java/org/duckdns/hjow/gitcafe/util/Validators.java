@@ -21,8 +21,8 @@ public final class Validators {
     /** 사용자 ID 와 저장소 고유ID 의 형식: 영문, 숫자, 언더바 4~40자. */
     private static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z0-9_]{4,40}");
 
-    /** 비밀번호 최소 길이. */
-    public static final int PASSWORD_MIN = 8;
+    /** 비밀번호 최소 길이. 마스터 관리자(초기설정)와 일반 사용자에 똑같이 쓴다. (2026-12-01 에 8 에서 6 으로 낮춤) */
+    public static final int PASSWORD_MIN = 6;
 
     /** 비밀번호 최대 길이. 지나치게 긴 입력으로 해시 계산이 오래 걸리는 것을 막는다. */
     public static final int PASSWORD_MAX = 128;
@@ -115,7 +115,7 @@ public final class Validators {
     }
 
     /**
-     * 비밀번호 형식을 검사한다. (8~128자, 조합 규칙 없음)
+     * 비밀번호 형식을 검사한다. (6~128자, 조합 규칙 없음)
      *
      * @param password 검사할 값
      * @return 규칙에 맞으면 null, 아니면 안내 문구 (화면에서는 {@code Web.t(request, 결과)} 로 바꾼다)
