@@ -118,11 +118,20 @@ async function clickAt(selector) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
 }
-async function pressEscape() {
-  const key = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 };
+async function pressKey(name, keyCode) {
+  const key = { key: name, code: name, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode };
   await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyDown' }, key));
   await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, key));
 }
+async function pressEscape() {
+  await pressKey('Escape', 27);
+}
+// 정보수정의 Git 설정 범위 탭 상태: 보이는 패널, 선택된 라디오 버튼, 보이는 명령 블록 id
+const guideTabs = `(() => { const shown = (el) => !!el && el.getClientRects().length > 0;
+  const checked = document.querySelector('input[name="gc-guide-scope"]:checked');
+  return { global: shown(document.getElementById('gc-guide-global')), repo: shown(document.getElementById('gc-guide-repo')),
+    checked: checked ? checked.value : null,
+    blocks: [...document.querySelectorAll('pre[data-scope]')].filter(shown).map((p) => p.id) }; })()`;
 async function fill(formSelector, values) {
   await js(`(() => { const f = document.querySelector(${JSON.stringify(formSelector)}); const v = ${JSON.stringify(values)};
     for (const k in v) { const el = f.elements[k]; if (el.type === 'checkbox') el.checked = !!v[k]; else el.value = v[k]; } return true; })()`);
@@ -222,6 +231,24 @@ async function scenario() {
   if (await js(`(() => { const pre = document.querySelector('pre'); if (!pre) return false; pre.scrollIntoView({block: 'center'}); return true; })()`)) {
     await shot('00-profile-code-font');
   }
+
+  // ---- 정보수정: Git 설정 범위 탭 (스크립트 없이 라디오 버튼과 CSS 로 바뀜) ----
+  let tabs = await js(guideTabs);
+  check('Git 설정: 처음에는 모든 저장소 탭만 보임 (전역 명령 3벌)', tabs.global && !tabs.repo && tabs.checked === 'global'
+    && tabs.blocks.join() === 'gc-cmd-global-bash,gc-cmd-global-powershell,gc-cmd-global-cmd', tabs);
+  await clickAt('label[for="gc-guide-tab-repo"]');
+  tabs = await js(guideTabs);
+  check('저장소 하나에만 등록 탭을 누르면 그 안내만 보임 (clone 명령 3벌, 이미 받은 저장소 명령 3벌)', !tabs.global && tabs.repo
+    && tabs.checked === 'repo' && tabs.blocks.join() === ['clone', 'local'].flatMap((s) => ['bash', 'powershell', 'cmd']
+      .map((sh) => `gc-cmd-${s}-${sh}`)).join(), tabs);
+  await js(`document.querySelector('.gc-tabs').scrollIntoView({block: 'start'}), true`);
+  await shot('00-profile-guide-repo');
+  await js(`document.getElementById('gc-guide-tab-repo').focus(), true`);
+  await pressKey('ArrowLeft', 37);
+  tabs = await js(guideTabs);
+  check('키보드(왼쪽 화살표)로 모든 저장소 탭으로 돌아가고 탭에 초점 표시', tabs.global && !tabs.repo && tabs.checked === 'global'
+    && await js(`getComputedStyle(document.querySelector('label[for="gc-guide-tab-global"]')).outlineStyle === 'solid'`), tabs);
+  await shot('00-profile-guide-global');
 
   // ---- 사용자 관리 ----
   await go('/admin/users');
@@ -360,6 +387,15 @@ async function scenario() {
   box = (await waitFor(openState('gc-dialog-item'))) ? await js(fits('gc-dialog-item')) : null;
   check('좁은 화면에서도 관리 팝업이 화면 안에', box && box.ok, box);
   await shot('13-users-item-mobile');
+  // 긴 clone 명령은 명령 상자 안에서 옆으로 스크롤하고, 화면 전체는 넓어지지 않아야 한다.
+  await go('/me');
+  await js(`document.getElementById('gc-guide-tab-repo').click(), true`);
+  const narrow = await js(`(() => { const pre = document.getElementById('gc-cmd-clone-bash'); pre.scrollIntoView({block: 'center'});
+    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: innerWidth, preRight: pre.getBoundingClientRect().right,
+      preScrolls: pre.scrollWidth > pre.clientWidth }; })()`);
+  check('좁은 화면: 저장소 하나 탭의 긴 명령은 상자 안에서 스크롤, 화면은 넓어지지 않음', (await js(guideTabs)).repo
+    && narrow.scrollWidth <= narrow.innerWidth && narrow.preRight <= narrow.innerWidth && narrow.preScrolls, narrow);
+  await shot('14-profile-guide-mobile');
   await cdp.send('Emulation.clearDeviceMetricsOverride');
 
   const csp = await js(`sessionStorage.getItem('gcCsp') || ''`);

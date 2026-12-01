@@ -5,17 +5,25 @@ import org.duckdns.hjow.gitcafe.i18n.Messages;
 import org.duckdns.hjow.gitcafe.util.Validators;
 
 /**
- * 정보수정 화면에 보여줄 git 설정 명령(PROGRESS.md 1.5 절)을 셸 종류별로 만드는 클래스.
+ * 정보수정 화면에 보여줄 git 설정 명령(PROGRESS.md 1.5 절, 1.12 절)을 셸 종류별로 만드는 클래스.
  *
- * <p>명령 순서: user.name, user.email, 이전 helper 지우기, helper 목록 비우기, GitCafe 전용 helper 등록, clone.
- * helper 는 GitCafe 서버 주소에만 적용되며, git 이 물어보면 ID 와 토큰을 출력한다.</p>
+ * <p>등록 범위에 따라 세 가지 명령을 만든다.</p>
+ * <ul>
+ *   <li>{@link #commands(Lang, Shell, String, String, String, String, String, String)}: 사용자 전역 설정(--global)에 등록하고 clone 한다.
+ *       명령 순서: user.name, user.email, 이전 helper 지우기, helper 목록 비우기, GitCafe 전용 helper 등록, clone.</li>
+ *   <li>{@link #cloneCommand(Lang, Shell, String, String, String, String, String, String)}: 전역 설정은 그대로 두고,
+ *       clone 하면서 새 저장소의 설정(.git/config)에만 등록한다. ({@code git clone -c ...})</li>
+ *   <li>{@link #localCommands(Lang, Shell, String, String, String, String, String)}: 이미 clone 한 저장소의 설정에만 등록한다.
+ *       저장소 폴더 안에서 실행하며, 전역 명령에서 --global 과 clone 줄을 뺀 것과 같다.</li>
+ * </ul>
+ * <p>helper 는 GitCafe 서버 주소에만 적용되며, git 이 물어보면 ID 와 토큰을 출력한다.</p>
  *
  * <p>셸별 차이 (실제 셸에서 확인함)</p>
  * <ul>
- *   <li>bash: 값은 작은따옴표로 감싼다. 빈 값은 {@code ""} 로 넘긴다.</li>
+ *   <li>bash: 값은 작은따옴표로 감싼다. 빈 값은 {@code ""} 로 넘긴다. 줄 이음 기호는 {@code \}.</li>
  *   <li>PowerShell: 값은 작은따옴표로 감싼다. 새 인자 전달 방식에서는 빈 문자열을 직접 넘기고,
- *       Windows PowerShell 5.1 등 기존 방식에서는 중지 구문 {@code --%} 를 쓴다.</li>
- *   <li>cmd: 값은 큰따옴표로 감싼다.</li>
+ *       Windows PowerShell 5.1 등 기존 방식에서는 중지 구문 {@code --%} 를 쓴다. 줄 이음 기호는 {@code `}.</li>
+ *   <li>cmd: 값은 큰따옴표로 감싼다. 줄 이음 기호는 {@code ^}.</li>
  * </ul>
  *
  * <p>닉네임과 이메일은 {@link Validators#SHELL_UNSAFE} 기호를 쓸 수 없으므로 따옴표 안에 그대로 넣어도 안전하다.
@@ -78,6 +86,15 @@ public final class GitSetupGuide {
 
     /** 언어별 자리 표시 문구 키의 앞부분. 뒤에 nickname, email, token, repo 를 붙인다. */
     private static final String PLACEHOLDER_KEY = "account.guide.placeholder.";
+
+    /** 전역 설정에 쓰는 git config 옵션. (뒤에 공백 포함) */
+    private static final String GLOBAL_OPTION = "--global ";
+
+    /** 저장소 설정에 쓰는 git config 옵션. 저장소 폴더 안에서 옵션 없이 실행하면 그 저장소의 설정에 기록된다. */
+    private static final String LOCAL_OPTION = "";
+
+    /** 여러 줄로 나눈 clone 명령에서 둘째 줄부터 앞에 붙이는 들여쓰기. */
+    private static final String CONTINUED_INDENT = "  ";
 
     /**
      * 인스턴스를 만들지 않는 유틸리티 클래스이다.
@@ -159,30 +176,157 @@ public final class GitSetupGuide {
      */
     public static String commands(Lang lang, Shell shell, String server, String nickname, String email, String userId,
             String token, String repoId) {
-        String name = safeOrPlaceholder(nickname, nicknamePlaceholder(lang));
-        String mail = safeOrPlaceholder(email, emailPlaceholder(lang));
-        String key = "credential." + server + ".helper";
-        String helper = "!f() { echo username=" + userId + "; echo password="
-                + (token == null ? tokenPlaceholder(lang) : token) + "; }; f";
-        String cloneUrl = server + "/git/" + (repoId == null ? repoPlaceholder(lang) : repoId) + ".git";
         StringBuilder sb = new StringBuilder(512);
-        sb.append("git config --global user.name ").append(quote(shell, name)).append('\n');
-        sb.append("git config --global user.email ").append(quote(shell, mail)).append('\n');
-        sb.append("git config --global --unset-all ").append(quote(shell, key)).append('\n');
+        appendConfigCommands(sb, lang, shell, GLOBAL_OPTION, server, nickname, email, userId, token);
+        sb.append("git clone ").append(quote(shell, cloneUrl(lang, server, repoId))).append('\n');
+        return sb.toString();
+    }
+
+    /**
+     * 전역 설정은 바꾸지 않고, clone 으로 만들어지는 저장소의 설정(.git/config)에만 이름, 이메일, helper 를 넣는 clone 명령을 만든다.
+     *
+     * <p>{@code git clone -c 키=값} 은 저장소를 만든 직후, 원격 내용을 받기 전에 값을 기록하므로 clone 할 때부터 helper 가 쓰인다.
+     * 같은 키를 여러 번 주면 순서대로 추가되므로, 빈 helper 로 앞의 helper 목록(시스템 설정의 manager 등)을 비운 뒤 GitCafe helper 를 넣는다.
+     * 빈 helper 는 {@code 키=} 형태의 인자 하나로 넘기므로 PowerShell 의 빈 문자열 인자 문제가 생기지 않는다.</p>
+     *
+     * <p>읽기 쉽도록 옵션마다 줄을 나누고, 셸의 줄 이음 기호(bash {@code \}, PowerShell {@code `}, cmd {@code ^})로 한 명령으로 잇는다.
+     * 사용법: {@code GitSetupGuide.cloneCommand(Web.lang(request), Shell.BASH, server, nickname, email, userId, token, null)}</p>
+     *
+     * @param lang     자리 표시에 쓸 화면 언어. null 이면 기본 언어.
+     * @param shell    셸 종류
+     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:9905, 끝에 / 없음)
+     * @param nickname 닉네임. null 이면 자리 표시를 넣는다.
+     * @param email    이메일. null 이거나 비어 있으면 자리 표시를 넣는다.
+     * @param userId   로그인 ID
+     * @param token    git 토큰. null 이면 자리 표시를 넣는다.
+     * @param repoId   clone 할 저장소의 고유ID. null 이면 자리 표시를 넣는다.
+     * @return clone 명령 (여러 줄이지만 줄 이음 기호로 이어진 명령 하나, 마지막 줄 뒤에도 줄바꿈)
+     */
+    public static String cloneCommand(Lang lang, Shell shell, String server, String nickname, String email, String userId,
+            String token, String repoId) {
+        String key = helperKey(server);
+        String next = continuation(shell) + "\n" + CONTINUED_INDENT;
+        StringBuilder sb = new StringBuilder(512);
+        sb.append("git clone").append(next);
+        sb.append("-c ").append(quote(shell, "user.name=" + safeOrPlaceholder(nickname, nicknamePlaceholder(lang))))
+                .append(next);
+        sb.append("-c ").append(quote(shell, "user.email=" + safeOrPlaceholder(email, emailPlaceholder(lang))))
+                .append(next);
+        sb.append("-c ").append(quote(shell, key + "=")).append(next);
+        sb.append("-c ").append(quote(shell, key + "=" + helper(lang, userId, token))).append(next);
+        sb.append(quote(shell, cloneUrl(lang, server, repoId))).append('\n');
+        return sb.toString();
+    }
+
+    /**
+     * 이미 clone 한 저장소의 설정(.git/config)에만 이름, 이메일, helper 를 등록하는 명령을 만든다. 저장소 폴더 안에서 실행한다.
+     * 전역 명령({@link #commands(Lang, Shell, String, String, String, String, String, String)})에서 --global 과 clone 줄을 뺀 것과 같다.
+     * 토큰을 재발급한 뒤 다시 실행해도 helper 가 쌓이지 않는다.
+     * 사용법: {@code GitSetupGuide.localCommands(Web.lang(request), Shell.BASH, server, nickname, email, userId, token)}
+     *
+     * @param lang     자리 표시에 쓸 화면 언어. null 이면 기본 언어.
+     * @param shell    셸 종류
+     * @param server   GitCafe 기본 주소 (예: http://192.168.0.10:9905, 끝에 / 없음)
+     * @param nickname 닉네임. null 이면 자리 표시를 넣는다.
+     * @param email    이메일. null 이거나 비어 있으면 자리 표시를 넣는다.
+     * @param userId   로그인 ID
+     * @param token    git 토큰. null 이면 자리 표시를 넣는다.
+     * @return 명령 목록 (줄바꿈으로 구분, 마지막 줄 뒤에도 줄바꿈)
+     */
+    public static String localCommands(Lang lang, Shell shell, String server, String nickname, String email, String userId,
+            String token) {
+        StringBuilder sb = new StringBuilder(512);
+        appendConfigCommands(sb, lang, shell, LOCAL_OPTION, server, nickname, email, userId, token);
+        return sb.toString();
+    }
+
+    /**
+     * git config 명령 다섯 단계(user.name, user.email, 이전 helper 지우기, helper 목록 비우기, GitCafe helper 등록)를 덧붙인다.
+     * PowerShell 은 인자 전달 방식에 따라 빈 helper 를 넘기는 방법이 달라 if 문으로 나눈다.
+     *
+     * @param sb       명령을 덧붙일 곳
+     * @param lang     자리 표시에 쓸 화면 언어. null 이면 기본 언어.
+     * @param shell    셸 종류
+     * @param option   설정 범위 옵션. {@link #GLOBAL_OPTION} 또는 {@link #LOCAL_OPTION}
+     * @param server   GitCafe 기본 주소
+     * @param nickname 닉네임. null 이면 자리 표시를 넣는다.
+     * @param email    이메일. null 이거나 비어 있으면 자리 표시를 넣는다.
+     * @param userId   로그인 ID
+     * @param token    git 토큰. null 이면 자리 표시를 넣는다.
+     */
+    private static void appendConfigCommands(StringBuilder sb, Lang lang, Shell shell, String option, String server,
+            String nickname, String email, String userId, String token) {
+        String config = "git config " + option;
+        String key = helperKey(server);
+        sb.append(config).append("user.name ").append(quote(shell, safeOrPlaceholder(nickname, nicknamePlaceholder(lang))))
+                .append('\n');
+        sb.append(config).append("user.email ").append(quote(shell, safeOrPlaceholder(email, emailPlaceholder(lang))))
+                .append('\n');
+        sb.append(config).append("--unset-all ").append(quote(shell, key)).append('\n');
         if (shell == Shell.POWERSHELL) {
             sb.append("if ((Get-Variable PSNativeCommandArgumentPassing -ValueOnly -ErrorAction SilentlyContinue)"
                     + " -in 'Standard', 'Windows') {\n");
-            sb.append("    git config --global --add ").append(quote(shell, key)).append(" ''\n");
+            sb.append("    ").append(config).append("--add ").append(quote(shell, key)).append(" ''\n");
             sb.append("} else {\n");
-            sb.append("    git --% config --global --add ").append(key).append(" \"\"\n");
+            sb.append("    git --% config ").append(option).append("--add ").append(key).append(" \"\"\n");
             sb.append("}\n");
         } else {
-            sb.append("git config --global --add ").append(quote(shell, key)).append(" \"\"\n");
+            sb.append(config).append("--add ").append(quote(shell, key)).append(" \"\"\n");
         }
-        sb.append("git config --global --add ").append(quote(shell, key)).append(' ').append(quote(shell, helper))
-                .append('\n');
-        sb.append("git clone ").append(quote(shell, cloneUrl)).append('\n');
-        return sb.toString();
+        sb.append(config).append("--add ").append(quote(shell, key)).append(' ')
+                .append(quote(shell, helper(lang, userId, token))).append('\n');
+    }
+
+    /**
+     * GitCafe 서버 주소에만 적용되는 helper 설정 키를 만든다.
+     *
+     * @param server GitCafe 기본 주소
+     * @return 설정 키 (예: credential.http://h:9905.helper)
+     */
+    private static String helperKey(String server) {
+        return "credential." + server + ".helper";
+    }
+
+    /**
+     * git 이 물어보면 ID 와 토큰을 출력하는 helper 값을 만든다.
+     *
+     * @param lang   자리 표시에 쓸 화면 언어. null 이면 기본 언어.
+     * @param userId 로그인 ID
+     * @param token  git 토큰. null 이면 자리 표시를 넣는다.
+     * @return helper 값 ({@code !f() { echo username=ID; echo password=토큰; }; f})
+     */
+    private static String helper(Lang lang, String userId, String token) {
+        return "!f() { echo username=" + userId + "; echo password="
+                + (token == null ? tokenPlaceholder(lang) : token) + "; }; f";
+    }
+
+    /**
+     * 저장소의 clone 주소를 만든다.
+     *
+     * @param lang   자리 표시에 쓸 화면 언어. null 이면 기본 언어.
+     * @param server GitCafe 기본 주소
+     * @param repoId 저장소 고유ID. null 이면 자리 표시를 넣는다.
+     * @return clone 주소
+     */
+    private static String cloneUrl(Lang lang, String server, String repoId) {
+        return server + "/git/" + (repoId == null ? repoPlaceholder(lang) : repoId) + ".git";
+    }
+
+    /**
+     * 명령을 다음 줄로 잇는 기호를 앞 공백과 함께 반환한다. 이 기호는 줄의 마지막 글자여야 한다.
+     *
+     * @param shell 셸 종류
+     * @return bash 는 " \", PowerShell 은 " `", cmd 는 " ^"
+     */
+    private static String continuation(Shell shell) {
+        switch (shell) {
+            case POWERSHELL:
+                return " `";
+            case CMD:
+                return " ^";
+            default:
+                return " \\";
+        }
     }
 
     /**

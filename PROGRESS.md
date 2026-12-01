@@ -107,6 +107,7 @@ git clone {서버}/git/{고유ID}.git
 * **단계 6 의 PowerShell 안내**: PowerShell 7.6 의 기본 Windows 모드에서는 위 중지 구문이 빈 값 대신 따옴표 두 글자를 등록했다.
   정보수정 화면은 `$PSNativeCommandArgumentPassing` 값이 `Standard` 또는 `Windows` 이면 빈 문자열 `''` 을 직접 전달하고,
   Windows PowerShell 5.1 등 기존 방식에서는 `--%` 를 쓴다. 실제 clone / push 검증 결과는 6.1 절에 있다.
+* **단계 15 (1.12 절)**: 위 명령은 "모든 저장소에 등록" 탭의 내용이다. "저장소 하나에만 등록" 탭은 전역 설정을 바꾸지 않는 명령을 보여준다. (2.19 절)
 
 ## 1.6 추가 요구사항 (2026-11-30 사용자 요청, 단계 9 마무리 전에 구현)
 * **웹 UI 는 영어와 한국어를 모두 지원한다.**
@@ -151,6 +152,14 @@ git clone {서버}/git/{고유ID}.git
   `PASSWORD_MIN` 하나를 쓴다. 입력칸의 `minlength` 와 안내 문구(`auth.setup.passwordHelp`, `account.password.newHelp`,
   `admin.users.help.password`, `admin.users.help.newPassword`)는 숫자를 직접 적고 있으므로 최소 길이를 바꿀 때 함께 고친다.
 * 이미 만든 계정의 비밀번호에는 영향이 없다. (로그인할 때는 길이를 검사하지 않는다)
+
+## 1.12 Git 설정 안내의 등록 범위 탭 (2026-12-01 사용자 요청, 단계 15)
+* 정보수정 화면의 "Git 설정 방법" 에 **탭 두 개**를 두고, 고른 방식에 맞는 안내만 보여준다.
+  * **모든 저장소에 등록** (처음 선택됨): 지금까지의 `git config --global` 안내 그대로 (1.5 절)
+  * **저장소 하나에만 등록**: 전역 설정은 바꾸지 않고 저장소의 `.git/config` 에만 ID 와 토큰을 등록하는 안내
+* 배경: 사용자가 "git config 시 global 로만 설정이 가능한가?" 를 물었고, 서버는 HTTP Basic 헤더만 보므로 저장소별 설정도 된다는 것을
+  이 PC 에서 확인(시스템 설정에 `credential.helper=manager` 가 있는 상태에서 `git clone -c` 로 기록한 저장소 설정이 쓰임)한 뒤 요청했다.
+* 설계는 2.19 절, 작업 목록은 5 절의 단계 15 에 있다.
 
 -------------------------------------------------------------
 
@@ -653,6 +662,36 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * 글꼴 파일은 배포물(jar)에 넣지 않고 브라우저가 Google 에서 받으므로, `LICENSE`/`NOTICE` 와 화면의 라이선스 팝업에는 넣지 않았다.
   (Nanum Gothic, Nanum Gothic Coding, Noto Sans 계열은 모두 SIL Open Font License 1.1) 글꼴 파일을 jar 에 넣게 되면 OFL 고지를 추가해야 한다.
 
+## 2.19 Git 설정 안내의 등록 범위 탭 (1.12 절, 단계 15)
+코드에 이미 반영되어 있다.
+
+### 탭 (스크립트 없음)
+* 탭은 **라디오 버튼 + 라벨 + CSS** 로 만든다. (`gitcafe.css` 의 `.gc-tabs`) 스크립트가 꺼져 있어도 바뀌고, 인라인 스크립트가 없으므로 CSP 는 그대로이다.
+  * 구조: `.gc-tabs` 안에 `input.gc-tab-input + label.gc-tab` 을 탭 수만큼 두고, 그 뒤에 같은 순서로 `div.gc-tab-panel` 을 둔다.
+    n 번째 라디오 버튼이 선택되면 n 번째 패널이 보인다(`:nth-of-type`, 탭 세 개까지). 라디오 버튼은 화면에서 감추지만 Tab, 화살표 키로 고를 수 있고
+    키보드 초점은 라벨에 테두리로 보인다. (`:focus-visible`)
+  * 라디오 버튼 이름 `gc-guide-scope`, id `gc-guide-tab-global`, `gc-guide-tab-repo`. 패널 id `gc-guide-global`, `gc-guide-repo`.
+  * 다른 화면에 탭이 필요하면 같은 구조를 쓴다. 고른 탭은 저장하지 않는다. (화면을 다시 열면 첫 탭)
+* 토큰 없음, 이메일 없음 경고와 자체 서명 인증서 안내(`--global http.….sslCAInfo`)는 두 탭에 공통이라 탭 위에 둔다.
+
+### 명령 (`GitSetupGuide`)
+* 명령 블록 id 는 `gc-cmd-{범위}-{셸}`, `data-scope` 는 범위, `data-shell` 은 셸이다. 범위는 세 가지이다. (`web_test.py` 의 `guide_blocks(body, scope)`)
+  | 범위 | 메소드 | 탭 / 위치 | 내용 |
+  |---|---|---|---|
+  | `global` | `commands` | 모든 저장소 | 1.5 절 그대로 (`--global` 설정 5단계 + clone) |
+  | `clone` | `cloneCommand` | 저장소 하나 > 새로 clone 할 때 | `git clone -c user.name=… -c user.email=… -c credential.{서버}.helper= -c credential.{서버}.helper=!f()… {주소}` |
+  | `local` | `localCommands` | 저장소 하나 > 이미 clone 한 저장소에 등록할 때 | `commands` 에서 `--global` 과 clone 줄을 뺀 것. 저장소 폴더 안에서 실행 |
+* `git clone -c` 는 저장소를 만든 직후, 원격 내용을 받기 전에 값을 새 저장소의 설정에 기록하므로 clone 할 때부터 helper 가 쓰인다.
+  같은 키를 여러 번 주면 순서대로 추가되므로 빈 helper 로 앞의 helper 목록(시스템 설정의 manager)을 비운 뒤 GitCafe helper 를 넣는다.
+  빈 helper 는 `키=` 형태의 **인자 하나**이므로 PowerShell 의 빈 문자열 인자 문제(1.5 절)가 없어 셸별 분기가 필요 없다.
+* clone 명령은 옵션마다 줄을 나누고 셸의 줄 이음 기호(bash `\`, PowerShell `` ` ``, cmd `^`)로 잇는다. 기호는 반드시 줄의 마지막 글자여야 한다.
+  둘째 줄부터 공백 두 칸으로 들여쓴다.
+* `local` 명령은 전역 명령과 같은 코드(`appendConfigCommands`)로 만들며 PowerShell 분기도 같다. (`git --% config --add …`)
+* 저장소 하나 탭의 참고 사항: 빈 helper 의 역할, 토큰 재발급 뒤 저장소마다 `local` 명령을 다시 실행, 토큰이 각 저장소의 `.git/config` 에 평문으로 남음.
+  `credential.helper store` 다른 방법은 전역 설정이므로 모든 저장소 탭에만 둔다.
+* 문구 키: 추가 `account.guide.tab.global/repo`, `account.guide.global.description`, `account.guide.repo.*`(description, cloneHeading, cloneHelp,
+  localHeading, localHelp, noteEmptyHelper, noteReissue, notePlaintext). 바꿈 `account.guide.intro`.
+
 -------------------------------------------------------------
 
 # 3. 사용자 확인 사항
@@ -683,7 +722,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 | `.auth` | `PasswordHasher`, `SecureTokens`(난수, 상수 시간 비교), `SessionManager`/`Session`, `LoginGuard`(차단), `LoginService`(로그인 판정) | 구현됨 |
 | `.web` | `WebApplication`(조립), `WebDispatcher`(공통 헤더, 필터, 오류 처리), `ErrorPages`, `Layout`(화면 틀, 네비게이션 바), `Web`(요청 도우미), `Paging`(쪽 나누기), 화면 필터(`SetupFilter`, `SessionFilter`, `LoginRequiredFilter`, `AdminFilter`, `CsrfFilter`), `HomeHandler` | 구현됨 |
 | `.web.auth` | `SetupHandler`, `LoginHandler`, `LogoutHandler` | 구현됨 |
-| `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰), `GitSetupGuide`(셸별 git 설정 명령) | 구현됨 |
+| `.web.account` | `ProfileHandler`(정보수정, 비밀번호, 토큰, git 설정 안내 탭), `GitSetupGuide`(셸별, 등록 범위별 git 설정 명령) | 구현됨 |
 | `.web.repo` | `RepoCreateHandler`(생성), `RepoViewHandler`(저장소 페이지, 폴더, 파일, 이미지 원본), `RepoSettingsHandler`(사용자 관리, 삭제), `RepoPermissionView`(권한 목록 HTML), `RepoPages`(공통) | 구현됨 |
 | `.web.board` | `BoardHandler`(게시판 목록, 게시글 읽기/쓰기/수정/삭제) | 구현됨 |
 | `.web.admin` | `AdminPages`(관리 화면 틀, 공통, 레이어 팝업), `AdminUserHandler`(사용자 관리), `AdminRepoHandler`(저장소 관리), `AdminBoardHandler`(게시판 관리), `AdminSettingsHandler`(기본 설정), `AdminLogHandler`(로그 조회) | 구현됨 |
@@ -931,13 +970,25 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 은 글꼴
 - [x] 검사: 단위(5자 거부, 6자 허용), 웹(마스터를 6자 비밀번호로 초기설정, 정보수정에서 6자로 변경, 관리자가 6자로 생성/변경 후 로그인, 5자 거부,
       입력칸 minlength), 브라우저 검사도 6자 비밀번호로 초기설정. 문서: README 두 언어판, PROGRESS
 
+## 단계 15. Git 설정 안내의 등록 범위 탭 (1.12 절, 2.19 절)
+- [x] `GitSetupGuide`: 저장소 하나에만 등록하는 명령 두 가지 (`cloneCommand`: `git clone -c`, `localCommands`: 이미 clone 한 저장소용)
+- [x] 정보수정 화면: "모든 저장소에 등록" / "저장소 하나에만 등록" 탭 (라디오 버튼과 CSS, 스크립트 없음), 탭별 명령과 참고 사항, 문구 두 언어
+- [x] 검사: 단위(셸별 clone/기존 저장소 명령 내용, 줄 이음 기호, 자리 표시), 웹(탭과 패널 구성, 명령 내용, bash/PowerShell 5.1/cmd 에서
+      clone -c 로 실제 clone 후 저장소 설정만으로 commit/push, 기존 저장소 명령을 두 번 실행해 helper 가 쌓이지 않고 실제 fetch, 전역 설정은 비어 있음,
+      저장소 밖에서는 helper 가 쓰이지 않음), 브라우저(탭 전환, 키보드 화살표와 초점 표시, 390px 폭에서 긴 명령이 상자 안에서 스크롤). 문서: README 두 언어판, PROGRESS
+
 -------------------------------------------------------------
 
 # 6. 임시 인수인계 사항
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-12-01, 단계 0 ~ 14 완료)
+## 6.1 현재 상태 (2026-12-01, 단계 0 ~ 15 완료)
+* **단계 15 를 완료했다. (1.12 절, 설계는 2.19 절)** 정보수정의 Git 설정 방법에 "모든 저장소에 등록"(전역, 처음 선택) /
+  "저장소 하나에만 등록"(저장소의 `.git/config`) 탭이 있다. 저장소 하나 탭은 `git clone -c` 명령과 이미 clone 한 저장소에서 실행할 명령을 셸별로 보여준다.
+  * 검사 결과: Java 8(1.8.0_202), Java 21(Temurin 21.0.12), Java 26(Zulu 26.0.0)에서 단위 77개, 웹 665개 통과. 브라우저 검사 42개 통과. javadoc 경고 0건.
+  * 이 PC 에는 PowerShell 7(`pwsh`)이 없어 웹 검사의 셸 실행은 bash, Windows PowerShell 5.1, cmd 로 했다. (`pwsh` 가 있으면 웹 검사가 자동으로 함께 실행한다)
+  * `web_test.py` 의 `guide_blocks(body)` 는 이제 범위를 받는다. (기본값 `global`) 명령 블록 id 가 `gc-cmd-{셸}` 에서 `gc-cmd-{범위}-{셸}` 로 바뀌었다.
 * **단계 14 를 완료했다. (1.11 절)** 비밀번호는 모든 계정에서 6자 이상 128자 이하이다.
   * 웹 검사는 이제 마스터 관리자를 6자 비밀번호(`MASTER_PW = 'mstr6p'`)로 초기설정하고, `user_two` 는 정보수정에서 6자 비밀번호(`np6six`)로 바꾼다.
   * 검사 결과: Java 8(1.8.0_202)과 Java 26 에서 단위 71개, 웹 641개 통과. 브라우저 검사 38개 통과. javadoc 경고 0건.

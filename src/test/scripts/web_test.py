@@ -342,12 +342,36 @@ def stage3():
 SHELL_DIR = os.path.join(os.path.dirname(os.path.dirname(GITCAFE_DIR)), 'shell')
 
 
-def guide_blocks(body):
-    """정보수정 화면의 셸별 git 설정 명령을 {셸: 명령 문자열} 로 뽑는다."""
+def guide_blocks(body, scope='global'):
+    """정보수정 화면의 셸별 git 설정 명령 중 한 등록 범위의 것을 {셸: 명령 문자열} 로 뽑는다.
+
+    scope: global(모든 저장소 탭), clone(저장소 하나 탭의 clone -c 명령), local(저장소 하나 탭의 이미 받은 저장소 명령)
+    """
     blocks = {}
-    for m in re.finditer(r'<pre class="gc-code" id="gc-cmd-\w+" data-shell="(\w+)"><code>(.*?)</code></pre>', body, re.S):
+    pattern = r'<pre class="gc-code" id="gc-cmd-%s-\w+" data-scope="%s" data-shell="(\w+)"><code>(.*?)</code></pre>' % (scope, scope)
+    for m in re.finditer(pattern, body, re.S):
         blocks[m.group(1)] = html.unescape(m.group(2))
     return blocks
+
+
+GUIDE_TABS = ('<input type="radio" class="gc-tab-input" name="gc-guide-scope" id="gc-guide-tab-global" value="global" checked>'
+              '<label class="gc-tab" for="gc-guide-tab-global">%s</label>'
+              '<input type="radio" class="gc-tab-input" name="gc-guide-scope" id="gc-guide-tab-repo" value="repo">'
+              '<label class="gc-tab" for="gc-guide-tab-repo">%s</label>')
+
+
+def guide_layout_ok(body):
+    """Git 설정 안내가 탭 2개 뒤에 모든 저장소 패널(global 명령 3벌), 저장소 하나 패널(clone, local 명령 각 3벌) 순서인지 본다."""
+    tabs = body.find(GUIDE_TABS % ('모든 저장소에 등록', '저장소 하나에만 등록'))
+    global_panel = body.find('<div class="gc-tab-panel" id="gc-guide-global">')
+    repo_panel = body.find('<div class="gc-tab-panel" id="gc-guide-repo">')
+    if not 0 <= tabs < global_panel < repo_panel:
+        return False
+    for scope, start, end in [('global', global_panel, repo_panel), ('clone', repo_panel, len(body)),
+                              ('local', repo_panel, len(body))]:
+        if sorted(guide_blocks(body[start:end], scope).keys()) != ['bash', 'cmd', 'powershell']:
+            return False
+    return body.count('data-scope=') == 9
 
 
 def shell_command(shell, lines, directory):
@@ -479,6 +503,12 @@ def stage4():
     check('토큰 없음 안내, 자리 표시 경고 (토큰, 이메일)', '발급된 토큰이 없습니다' in r.body
           and '{토큰}' in r.body and '{이메일}' in r.body and '토큰 발급</button>' in r.body, '')
     check('셸별 안내 명령 3벌', sorted(guide_blocks(r.body).keys()) == ['bash', 'cmd', 'powershell'], list(guide_blocks(r.body).keys()))
+    check('등록 범위 탭 2개(모든 저장소가 처음 선택됨)와 패널별 명령 (모든 저장소 3벌, 저장소 하나 clone/기존 저장소 각 3벌)',
+          guide_layout_ok(r.body), '')
+    check('저장소 하나 탭의 명령에도 자리 표시 (토큰, 이메일, 저장소고유ID)',
+          all('{토큰}' in c and '{이메일}' in c for c in list(guide_blocks(r.body, 'clone').values())
+              + list(guide_blocks(r.body, 'local').values()))
+          and all('/git/{저장소고유ID}.git' in c for c in guide_blocks(r.body, 'clone').values()), '')
     r = m.post('/me/profile', {'nickname': 'HACKED', 'email': 'master@example.com'})
     check('마스터 이메일 저장, 닉네임은 MASTER 그대로', r.status == 303 and r.location == '/me'
           and q("SELECT NICKNAME, EMAIL FROM GC_USER WHERE IS_MASTER = TRUE") == 'MASTER\tmaster@example.com\n', '')
@@ -579,6 +609,26 @@ def stage4():
           ("git config --global --add '%s' ''\n" % key) in powershell
           and ('git --% config --global --add ' + key + ' ""\n') in powershell)
     check('안내 명령 (cmd): 큰따옴표', ('git config --global --add "%s" "%s"\n' % (key, helper)) in blocks.get('cmd', ''), '')
+    expected_clone = ("git clone \\\n"
+                      "  -c 'user.name=새닉네임' \\\n"
+                      "  -c 'user.email=two.new@example.com' \\\n"
+                      "  -c '%s=' \\\n"
+                      "  -c '%s=%s' \\\n"
+                      "  '%s/git/{저장소고유ID}.git'\n") % (key, key, helper, server)
+    clone_blocks = guide_blocks(r.body, 'clone')
+    check('저장소 하나에만 등록: clone 명령 (bash) 내용', clone_blocks.get('bash') == expected_clone, clone_blocks.get('bash'))
+    check('저장소 하나에만 등록: clone 명령의 줄 이음 기호 (PowerShell `, cmd ^)',
+          clone_blocks.get('powershell', '').startswith('git clone `\n')
+          and ("  -c '%s=' `\n" % key) in clone_blocks.get('powershell', '')
+          and clone_blocks.get('cmd', '').startswith('git clone ^\n')
+          and ('  -c "%s=%s" ^\n' % (key, helper)) in clone_blocks.get('cmd', ''), clone_blocks)
+    expected_local = ''.join(line.replace('git config --global ', 'git config ') + '\n'
+                             for line in expected_bash.splitlines() if not line.startswith('git clone'))
+    local_blocks = guide_blocks(r.body, 'local')
+    check('저장소 하나에만 등록: 이미 clone 한 저장소의 명령 (bash) 내용', local_blocks.get('bash') == expected_local,
+          local_blocks.get('bash'))
+    check('이미 clone 한 저장소의 명령에는 --global 과 clone 이 없음',
+          all('--global' not in c and 'git clone' not in c for c in local_blocks.values()) and len(local_blocks) == 3, '')
     if os.name == 'nt':
         shells = ['bash', 'powershell', 'cmd']
     else:
@@ -1005,6 +1055,74 @@ def stage6():
               result.stderr.decode('utf-8', 'replace') if result.returncode else '')
         if not index:
             first_clone, first_config = clone, config
+
+    # --- 단계 15: 저장소 하나에만 등록. 전역 설정 없이 clone -c 로 받고 push, 이미 받은 저장소에는 저장소 설정으로 등록하고 fetch ---
+    # 시스템 설정(Git for Windows 의 credential.helper=manager)은 그대로 두어, 저장소 설정의 빈 helper 가 그것을 막는지도 확인한다.
+    me = owner.get('/me').body
+    clone_blocks, local_blocks = guide_blocks(me, 'clone'), guide_blocks(me, 'local')
+    key = 'credential.%s.helper' % server
+    helper = '!f() { echo username=user_two; echo password=%s; }; f' % owner_token
+    git = shutil.which('git')
+    for shell in shells:
+        directory = os.path.abspath(os.path.join(SHELL_DIR, 'scope-' + shell))
+        os.makedirs(directory)
+        config = os.path.join(directory, 'gitconfig')
+        open(config, 'w').close()
+        env = dict(os.environ, GIT_CONFIG_GLOBAL=config, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never')
+        guide_shell = 'powershell' if shell == 'pwsh' else shell
+        lines = clone_blocks[guide_shell].replace('{저장소고유ID}', 'proj_1').splitlines()
+        result = subprocess.run(shell_command(shell, lines, directory), cwd=directory, env=env, capture_output=True, timeout=60)
+        clone = os.path.join(directory, 'proj_1')
+        clone_config = os.path.join(clone, '.git', 'config')
+        cloned = result.returncode == 0 and os.path.isfile(clone_config)
+        check(shell + ' 저장소 하나에만 등록: clone -c 명령으로 실제 clone', cloned,
+              result.stderr.decode('utf-8', 'replace') if not cloned else '')
+        if not cloned:
+            raise RuntimeError(shell + ' clone -c 실패')
+
+        def repo_config(path, *args):
+            return run_git(['config', '--file', path] + list(args)).splitlines()
+
+        check(shell + ' clone -c: 저장소 설정에 이름, 이메일, helper 2개가 들어가고 전역 설정은 비어 있음',
+              repo_config(clone_config, '--get-all', key) == ['', helper]
+              and repo_config(clone_config, '--get', 'user.name') == ['새닉네임']
+              and repo_config(clone_config, '--get', 'user.email') == ['two.new@example.com']
+              and os.path.getsize(config) == 0, repo_config(clone_config, '--list'))
+        with open(os.path.join(clone, 'scope.txt'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(shell + '\n')
+        branch = 'scope-' + shell
+        commands = ['git -C proj_1 add scope.txt', 'git -C proj_1 commit -m ' + branch,
+                    'git -C proj_1 push origin HEAD:refs/heads/' + branch]
+        result = subprocess.run(shell_command(shell, commands, directory), cwd=directory, env=env, capture_output=True,
+                                timeout=60)
+        pushed = (result.returncode == 0 and ('refs/heads/' + branch) in run_git(['ls-remote', remote], config=first_config)
+                  and run_git(['log', '-1', '--format=%an <%ae>'], cwd=clone).strip() == '새닉네임 <two.new@example.com>')
+        check(shell + ' clone -c 로 등록한 저장소 설정(이름, 이메일, helper)으로 실제 commit, push', pushed,
+              result.stderr.decode('utf-8', 'replace') if result.returncode else '')
+
+        work = os.path.join(directory, 'work')
+        run_git(['init', '-q', work])
+        run_git(['-C', work, 'remote', 'add', 'origin', remote])
+        args = shell_command(shell, local_blocks[guide_shell].splitlines(), directory)
+        for _ in range(2):
+            subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=60)
+        work_config = os.path.join(work, '.git', 'config')
+        check(shell + ' 이미 받은 저장소의 명령을 저장소 폴더에서 두 번 실행: helper 2개(쌓이지 않음), 이름, 이메일, 전역 설정은 비어 있음',
+              repo_config(work_config, '--get-all', key) == ['', helper]
+              and repo_config(work_config, '--get', 'user.name') == ['새닉네임']
+              and repo_config(work_config, '--get', 'user.email') == ['two.new@example.com']
+              and os.path.getsize(config) == 0, repo_config(work_config, '--list'))
+        fetched = subprocess.run([git, '-C', work, 'fetch', 'origin'], env=env, capture_output=True, timeout=60)
+        check(shell + ' 저장소 설정에 등록한 helper 로 실제 fetch', fetched.returncode == 0
+              and run_git(['-C', work, 'rev-parse', 'origin/' + branch]).strip()
+              == run_git(['rev-parse', 'HEAD'], cwd=clone).strip(), fetched.stderr.decode('utf-8', 'replace'))
+        # 저장소 밖(전역 설정만 적용)에서 물어본다. 시스템 설정의 manager 가 창을 띄우거나 기다리지 않도록 시스템 설정은 빼고,
+        # 이 검사 폴더가 프로젝트 저장소 안에 있으므로 GIT_CEILING_DIRECTORIES 로 위쪽 저장소를 찾지 않게 한다.
+        outside_env = dict(env, GIT_CONFIG_NOSYSTEM='1', GIT_CEILING_DIRECTORIES=os.path.abspath(SHELL_DIR))
+        outside = subprocess.run([git, 'credential', 'fill'], cwd=directory, env=outside_env, capture_output=True, timeout=30,
+                                 input=('protocol=http\nhost=%s\n\n' % server.split('//', 1)[1]).encode())
+        check(shell + ' 저장소 밖에서는 GitCafe helper 가 쓰이지 않음', owner_token.encode() not in outside.stdout)
+
     remote_head = run_git(['ls-remote', '--symref', remote, 'HEAD'], config=first_config)
     check('첫 push 가 main 이 아니면 서버 HEAD 가 첫 브랜치를 가리킴',
           'ref: refs/heads/topic\tHEAD' in remote_head)

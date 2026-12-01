@@ -36,7 +36,8 @@ GitCafe 는 순수 Java 로 만든, 웹 대시보드를 갖춘 설치형 Git 서
   처음 이름 그대로 보이며, 관리 > 게시판 관리에서 바꿀 수 있습니다) 게시글은 Markdown 으로 작성하며 HTML 태그는 실행되지 않습니다.
   글은 작성자 본인과 마스터 관리자가 고치거나 지울 수 있습니다. 가장 최근 공지사항은 로그인 직후 첫 화면에 나타납니다.
 * **정보수정.** 닉네임, 이메일, 비밀번호를 바꿉니다. Git 토큰을 발급하거나 재발급하고,
-  내 계정 정보가 채워진 `git config` 명령을 복사할 수 있습니다.
+  내 계정 정보가 채워진 `git config` 명령을 복사할 수 있습니다. Git 설정을 모든 저장소(전역)에 등록할지,
+  저장소 하나에만 등록할지 탭으로 고릅니다.
 
 ### 관리 (마스터 관리자 전용)
 사용자 관리, 저장소 관리, 게시판 관리 화면은 목록만 보여 줍니다. 목록 위의 생성 버튼을 누르면 생성 폼이 레이어 팝업으로 열리고,
@@ -141,6 +142,7 @@ PEM 개인키는 암호화하지 않은 PKCS#8, RSA PKCS#1 또는 EC SEC1 형식
   신뢰할 수 없는 네트워크에서 접속할 때는 HTTPS 를 설정하세요.
 * 웹 로그인 비밀번호는 PBKDF2 로 해시해서 저장합니다. **Git 토큰은 정보수정 화면에서 다시 볼 수 있도록 DB 에 평문으로 저장**하므로
   데이터 폴더(`~/.gitcafe`)와 백업 파일은 다른 사람이 읽지 못하게 보관하세요.
+  사용자 컴퓨터에서도 Git 이 토큰을 평문으로 저장합니다. 정보수정 화면에서 고른 탭에 따라 `~/.gitconfig` 또는 저장소의 `.git/config` 에 들어갑니다.
 * 모든 변경 요청은 CSRF 토큰으로 확인하고, 화면에는 GitCafe 의 스크립트와 스타일만 쓰도록 Content-Security-Policy 를 보냅니다.
   예외로 웹 글꼴(Nanum Gothic, Nanum Gothic Coding, Noto Sans 계열)은 Google Fonts(`fonts.googleapis.com`, `fonts.gstatic.com`)에서 받습니다.
   그래서 브라우저가 화면을 열 때 Google 서버에 접속합니다. 인터넷에 연결되지 않은 환경에서는 PC 에 설치된 글꼴로 표시되며 기능에는 영향이 없습니다.
@@ -189,6 +191,13 @@ target\gitcafe-restore.bat D:\backup\gitcafe.zip
 
 정보수정 화면에서 Git 토큰을 발급받고 사용하는 셸에 맞는 명령을 복사합니다. clone 주소는 저장소 화면에서 확인할 수 있습니다.
 `{서버}` 는 `https://gitcafe.example.org:9901` 처럼 GitCafe 에 접속하는 주소입니다.
+정보수정 화면의 Git 설정 방법에는 탭이 두 개 있습니다. Git 이 사용자 ID 와 토큰을 어디에 저장할지 고릅니다.
+
+* **모든 저장소에 등록**: 사용자 전역 설정(`~/.gitconfig`)에 저장합니다. 한 번만 실행하면 그 컴퓨터의 모든 GitCafe 저장소에 적용됩니다.
+* **저장소 하나에만 등록**: 저장소의 설정 파일(`.git/config`)에만 저장하고 전역 설정은 바꾸지 않습니다.
+  컴퓨터를 다른 사람과 함께 쓰거나 저장소마다 다른 계정을 쓸 때 알맞습니다.
+
+### 모든 저장소에 등록
 
 ```bash
 git config --global user.name '{닉네임}'
@@ -208,6 +217,36 @@ git clone '{서버}/git/{저장소고유ID}.git'
 
 다른 방법으로, `git config --global credential.helper store` 를 실행한 뒤
 처음 clone 할 때 Git 이 묻는 사용자 ID 와 토큰을 직접 입력해도 됩니다.
+
+### 저장소 하나에만 등록
+
+새로 clone 할 때는 `git clone` 명령에 `-c` 로 설정을 함께 줍니다. Git 은 이 값을 새 저장소의 `.git/config` 에 기록한 뒤
+내용을 받으므로 clone 할 때부터 이 설정을 씁니다.
+
+```bash
+git clone \
+  -c 'user.name={닉네임}' \
+  -c 'user.email={이메일}' \
+  -c 'credential.{서버}.helper=' \
+  -c 'credential.{서버}.helper=!f() { echo username={사용자ID}; echo password={토큰}; }; f' \
+  '{서버}/git/{저장소고유ID}.git'
+```
+
+이미 clone 한 저장소에는 저장소 폴더 안에서 다음 명령을 실행합니다.
+
+```bash
+git config user.name '{닉네임}'
+git config user.email '{이메일}'
+git config --unset-all 'credential.{서버}.helper'
+git config --add 'credential.{서버}.helper' ""
+git config --add 'credential.{서버}.helper' '!f() { echo username={사용자ID}; echo password={토큰}; }; f'
+```
+
+* 빈 helper(`helper=`)는 전역 방식과 같이 다른 인증 도구가 GitCafe 주소에 끼어들지 않게 합니다.
+  `git clone` 명령에서는 인자 하나로 넘기므로 PowerShell 에서도 따로 처리할 필요가 없습니다.
+* 토큰은 각 저장소의 `.git/config` 에 평문으로 저장됩니다. 저장소 폴더를 압축하거나 복사해 다른 사람에게 주면 토큰도 함께 전달됩니다.
+* 토큰을 재발급했다면 이 방식으로 등록한 저장소마다 폴더 안에서 두 번째 명령을 다시 실행합니다.
+* 정보수정 화면에는 PowerShell(줄 이음 `` ` ``), `cmd`(줄 이음 `^`) 용 명령도 나타납니다.
 
 ## 개발자용: 검사 실행
 

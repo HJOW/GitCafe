@@ -211,6 +211,45 @@ public final class WebProbe {
         String cmd = GitSetupGuide.commands(GitSetupGuide.Shell.CMD, "http://h:1", "a'b", "e@x", "u", "t", "r");
         check("git 안내 명령 (cmd: 큰따옴표, 위험한 값은 자리 표시)", cmd.startsWith("git config --global user.name \"{닉네임}\"\n")
                 && cmd.contains("--add \"credential.http://h:1.helper\" \"!f() { echo username=u; echo password=t; }; f\"\n"), cmd);
+        // 단계 15: 저장소 하나에만 등록 (clone -c 명령, 이미 clone 한 저장소의 명령). 줄 이음 기호는 줄의 마지막 글자여야 한다.
+        String cloneBash = GitSetupGuide.cloneCommand(Lang.KO, GitSetupGuide.Shell.BASH, "http://h:1", "김 철수", "a@b.c",
+                "user_1", "t0k", "repo_1");
+        check("저장소 하나에만 등록: clone 명령 (bash)", cloneBash.equals("git clone \\\n"
+                + "  -c 'user.name=김 철수' \\\n"
+                + "  -c 'user.email=a@b.c' \\\n"
+                + "  -c 'credential.http://h:1.helper=' \\\n"
+                + "  -c 'credential.http://h:1.helper=!f() { echo username=user_1; echo password=t0k; }; f' \\\n"
+                + "  'http://h:1/git/repo_1.git'\n"), cloneBash);
+        String clonePs = GitSetupGuide.cloneCommand(Lang.EN, GitSetupGuide.Shell.POWERSHELL, "http://h:1", "n", null, "u", null, null);
+        check("clone 명령 (PowerShell: 줄 이음 `, 영어 자리 표시)",
+                clonePs.startsWith("git clone `\n  -c 'user.name=n' `\n  -c 'user.email={email}' `\n")
+                && clonePs.contains("\n  -c 'credential.http://h:1.helper=' `\n") && clonePs.contains("password={token}; }; f' `\n")
+                && clonePs.endsWith("\n  'http://h:1/git/{repositoryId}.git'\n"), clonePs);
+        String cloneCmd = GitSetupGuide.cloneCommand(Lang.KO, GitSetupGuide.Shell.CMD, "http://h:1", "a'b", "e@x", "u", "t", "r");
+        check("clone 명령 (cmd: 큰따옴표, 줄 이음 ^, 위험한 값은 자리 표시)",
+                cloneCmd.startsWith("git clone ^\n  -c \"user.name={닉네임}\" ^\n")
+                && cloneCmd.contains("\n  -c \"credential.http://h:1.helper=\" ^\n")
+                && cloneCmd.contains("\n  -c \"credential.http://h:1.helper=!f() { echo username=u; echo password=t; }; f\" ^\n")
+                && cloneCmd.endsWith("\n  \"http://h:1/git/r.git\"\n"), cloneCmd);
+        String localBash = GitSetupGuide.localCommands(Lang.KO, GitSetupGuide.Shell.BASH, "http://h:1", "김 철수", "a@b.c",
+                "user_1", "t0k");
+        check("저장소 하나에만 등록: 이미 clone 한 저장소의 명령 (bash, --global 과 clone 줄 없음)", localBash.equals(
+                "git config user.name '김 철수'\n"
+                + "git config user.email 'a@b.c'\n"
+                + "git config --unset-all 'credential.http://h:1.helper'\n"
+                + "git config --add 'credential.http://h:1.helper' \"\"\n"
+                + "git config --add 'credential.http://h:1.helper' '!f() { echo username=user_1; echo password=t0k; }; f'\n"),
+                localBash);
+        String localPs = GitSetupGuide.localCommands(Lang.KO, GitSetupGuide.Shell.POWERSHELL, "http://h:1", "n", "e@x", "u", "t");
+        check("이미 clone 한 저장소의 명령 (PowerShell: 인자 전달 방식에 따라 빈 값 지정)",
+                localPs.contains(" -in 'Standard', 'Windows') {\n    git config --add 'credential.http://h:1.helper' ''\n")
+                && localPs.contains("} else {\n    git --% config --add credential.http://h:1.helper \"\"\n")
+                && !localPs.contains("--global") && !localPs.contains("git clone"), localPs);
+        String localCmd = GitSetupGuide.localCommands(Lang.KO, GitSetupGuide.Shell.CMD, "http://h:1", "n", "e@x", "u", "t");
+        check("이미 clone 한 저장소의 명령 (cmd: 큰따옴표)", localCmd.startsWith("git config user.name \"n\"\n")
+                && localCmd.contains("git config --add \"credential.http://h:1.helper\" \"\"\n")
+                && localCmd.endsWith("git config --add \"credential.http://h:1.helper\" \"!f() { echo username=u; echo password=t; }; f\"\n"),
+                localCmd);
         check("닉네임/이메일에 따옴표, 역슬래시, % 불가", Validators.checkNickname("a'b", false) != null
                 && Validators.checkNickname("a\"b", false) != null && Validators.checkNickname("a\\b", false) != null
                 && Validators.checkNickname("50%", false) != null && Validators.checkNickname("a!b&c$", false) == null

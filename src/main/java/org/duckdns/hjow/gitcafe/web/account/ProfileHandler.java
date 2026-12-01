@@ -35,7 +35,8 @@ import org.duckdns.hjow.gitcafe.web.view.Values;
  *   <li>POST /me/token : git 토큰 발급/재발급 ({@link #issueToken}). 값은 직접 입력할 수 없고 난수로만 만든다.</li>
  * </ul>
  *
- * <p>화면 아래쪽에는 사용자 값(닉네임, 이메일, ID, 토큰, 서버 주소)을 채운 git 설정 명령을 셸별로 보여준다. ({@link GitSetupGuide})</p>
+ * <p>화면 아래쪽에는 사용자 값(닉네임, 이메일, ID, 토큰, 서버 주소)을 채운 git 설정 명령을 셸별로 보여준다. ({@link GitSetupGuide})
+ * 등록 범위(모든 저장소 / 저장소 하나)는 탭으로 고른다.</p>
  *
  * <p>화면 문구는 account 문구 묶음(account_ko.properties, account_en.properties)의 account.* 키로 찾는다. 로그 문구는 한국어 그대로 남긴다.</p>
  */
@@ -43,6 +44,15 @@ public final class ProfileHandler {
 
     /** 정보수정 화면 템플릿. */
     private static final String TEMPLATE = "profile.html";
+
+    /** git 설정 안내에서 등록 범위 탭을 묶는 라디오 버튼 이름. */
+    private static final String GUIDE_TAB_NAME = "gc-guide-scope";
+
+    /** git 설정 안내의 "모든 저장소에 등록" 탭 이름. (전역 설정) */
+    private static final String GUIDE_GLOBAL = "global";
+
+    /** git 설정 안내의 "저장소 하나에만 등록" 탭 이름. (저장소 설정) */
+    private static final String GUIDE_REPO = "repo";
 
     /** GitCafe 실행 환경. */
     private final GitCafeContext context;
@@ -262,7 +272,15 @@ public final class ProfileHandler {
     }
 
     /**
-     * git 설정 안내 영역 HTML 을 만든다. 셸별 명령 세 벌과 다른 방법을 보여준다.
+     * git 설정 안내 영역 HTML 을 만든다.
+     *
+     * <p>등록 범위를 고르는 탭 두 개를 둔다. (PROGRESS.md 1.12 절)</p>
+     * <ul>
+     *   <li>모든 저장소에 등록(처음 선택됨): 전역 설정 명령 셸별 세 벌과 참고 사항, 다른 방법(store)</li>
+     *   <li>저장소 하나에만 등록: 새로 clone 할 때의 명령 세 벌, 이미 clone 한 저장소에서 실행할 명령 세 벌, 참고 사항</li>
+     * </ul>
+     * <p>탭은 스크립트 없이 라디오 버튼과 라벨, CSS 로 바뀐다. (gitcafe.css 의 .gc-tabs) 명령 블록의 id 는
+     * {@code gc-cmd-{범위}-{셸}} 이고 범위는 global, clone, local 이다.</p>
      *
      * @param request 요청 (서버 주소를 만드는 데 쓴다)
      * @param user    로그인 사용자
@@ -272,7 +290,11 @@ public final class ProfileHandler {
     private String guideSection(HttpRequest request, User user, TokenDao.TokenInfo token) {
         String server = Web.baseUrl(request, context.getServerConfig().getPort());
         Lang lang = Web.lang(request);
-        StringBuilder sb = new StringBuilder(4096);
+        String nickname = user.getNickname();
+        String email = user.getEmail();
+        String userId = user.getUserId();
+        String tokenValue = token == null ? null : token.getToken();
+        StringBuilder sb = new StringBuilder(16384);
         sb.append("<p>").append(withHtml(request, "account.guide.intro", code(server))).append("</p>");
         if (request.isSecure() && context.getServerTls() != null && context.getServerTls().isSelfSigned()) {
             String command = "git config --global http." + server + "/.sslCAInfo \""
@@ -286,27 +308,93 @@ public final class ProfileHandler {
         if (user.getEmail() == null || user.getEmail().isEmpty()) {
             sb.append(Layout.alert(true, Web.t(request, "account.guide.noEmail", GitSetupGuide.emailPlaceholder(lang))));
         }
+        String repoPlaceholder = GitSetupGuide.repoPlaceholder(lang);
+        sb.append("<div class=\"gc-tabs\">");
+        appendTab(sb, request, GUIDE_GLOBAL, "account.guide.tab.global", true);
+        appendTab(sb, request, GUIDE_REPO, "account.guide.tab.repo", false);
+
+        // 모든 저장소: 사용자 전역 설정에 등록한다.
+        sb.append("<div class=\"gc-tab-panel\" id=\"gc-guide-").append(GUIDE_GLOBAL).append("\">");
+        sb.append("<p>").append(withHtml(request, "account.guide.global.description", code("~/.gitconfig"))).append("</p>");
         for (GitSetupGuide.Shell shell : GitSetupGuide.Shell.values()) {
-            String id = "gc-cmd-" + shell.name().toLowerCase(Locale.ROOT);
-            String commands = GitSetupGuide.commands(lang, shell, server, user.getNickname(), user.getEmail(),
-                    user.getUserId(), token == null ? null : token.getToken(), null);
-            sb.append("<div class=\"gc-guide\"><div class=\"gc-guide-head\"><h3>").append(Html.escape(Web.label(request, shell)))
-                    .append("</h3><button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\" data-copy=\"")
-                    .append(id).append("\">").append(t(request, "account.action.copy"))
-                    .append("</button></div><pre class=\"gc-code\" id=\"").append(id)
-                    .append("\" data-shell=\"").append(shell.name().toLowerCase(Locale.ROOT)).append("\"><code>")
-                    .append(Html.escape(commands)).append("</code></pre></div>");
+            appendCommands(sb, request, "global", shell, "h3",
+                    GitSetupGuide.commands(lang, shell, server, nickname, email, userId, tokenValue, null));
         }
         sb.append("<ul class=\"gc-notes\">")
-                .append("<li>").append(withHtml(request, "account.guide.noteRepo", code(GitSetupGuide.repoPlaceholder(lang))))
-                .append("</li>")
+                .append("<li>").append(withHtml(request, "account.guide.noteRepo", code(repoPlaceholder))).append("</li>")
                 .append("<li>").append(t(request, "account.guide.noteUnset")).append("</li>")
                 .append("<li>").append(t(request, "account.guide.noteEmptyHelper")).append("</li>")
                 .append("<li>").append(t(request, "account.guide.noteReissue")).append("</li>")
                 .append("<li>").append(withHtml(request, "account.guide.noteStore",
                         code("git config --global credential.helper store"))).append("</li>")
-                .append("</ul>");
+                .append("</ul></div>");
+
+        // 저장소 하나: 전역 설정은 그대로 두고 저장소의 .git/config 에만 등록한다.
+        String localHeading = Web.t(request, "account.guide.repo.localHeading");
+        sb.append("<div class=\"gc-tab-panel\" id=\"gc-guide-").append(GUIDE_REPO).append("\">");
+        sb.append("<p>").append(withHtml(request, "account.guide.repo.description", code(".git/config"))).append("</p>");
+        sb.append("<h3 class=\"gc-guide-step\">").append(t(request, "account.guide.repo.cloneHeading")).append("</h3>");
+        sb.append("<p>").append(withHtml(request, "account.guide.repo.cloneHelp", code(repoPlaceholder))).append("</p>");
+        for (GitSetupGuide.Shell shell : GitSetupGuide.Shell.values()) {
+            appendCommands(sb, request, "clone", shell, "h4",
+                    GitSetupGuide.cloneCommand(lang, shell, server, nickname, email, userId, tokenValue, null));
+        }
+        sb.append("<h3 class=\"gc-guide-step\">").append(Html.escape(localHeading)).append("</h3>");
+        sb.append("<p>").append(t(request, "account.guide.repo.localHelp")).append("</p>");
+        for (GitSetupGuide.Shell shell : GitSetupGuide.Shell.values()) {
+            appendCommands(sb, request, "local", shell, "h4",
+                    GitSetupGuide.localCommands(lang, shell, server, nickname, email, userId, tokenValue));
+        }
+        sb.append("<ul class=\"gc-notes\">")
+                .append("<li>").append(t(request, "account.guide.repo.noteEmptyHelper")).append("</li>")
+                .append("<li>").append(Html.escape(Web.t(request, "account.guide.repo.noteReissue", localHeading)))
+                .append("</li>")
+                .append("<li>").append(withHtml(request, "account.guide.repo.notePlaintext", code(".git/config")))
+                .append("</li>")
+                .append("</ul></div>");
+        sb.append("</div>");
         return sb.toString();
+    }
+
+    /**
+     * 안내 영역의 탭 하나(라디오 버튼과 라벨)를 덧붙인다. 탭은 같은 이름({@link #GUIDE_TAB_NAME})의 라디오 버튼으로 묶이고,
+     * 선택된 버튼의 순서와 같은 순서의 .gc-tab-panel 이 CSS 로 보인다. 그래서 탭은 패널과 같은 순서로 덧붙여야 한다.
+     *
+     * @param sb       HTML 을 덧붙일 곳
+     * @param request  요청 (문구 언어)
+     * @param name     탭 이름. 라디오 버튼 id 는 gc-guide-tab-{이름} 이다.
+     * @param labelKey 탭 라벨 문구 키
+     * @param checked  처음에 선택할 탭이면 true
+     */
+    private static void appendTab(StringBuilder sb, HttpRequest request, String name, String labelKey, boolean checked) {
+        String id = "gc-guide-tab-" + name;
+        sb.append("<input type=\"radio\" class=\"gc-tab-input\" name=\"").append(GUIDE_TAB_NAME).append("\" id=\"")
+                .append(id).append("\" value=\"").append(name).append('"').append(checked ? " checked" : "").append('>')
+                .append("<label class=\"gc-tab\" for=\"").append(id).append("\">").append(t(request, labelKey))
+                .append("</label>");
+    }
+
+    /**
+     * 셸 하나의 명령 블록(제목, 복사 버튼, 명령)을 덧붙인다.
+     *
+     * @param sb       HTML 을 덧붙일 곳
+     * @param request  요청 (문구 언어)
+     * @param scope    명령의 등록 범위 (global, clone, local). 블록 id 와 data-scope 에 쓴다.
+     * @param shell    셸 종류
+     * @param heading  셸 이름을 감쌀 제목 요소 (h3 또는 h4)
+     * @param commands 보여줄 명령 (이스케이프하기 전의 글자)
+     */
+    private static void appendCommands(StringBuilder sb, HttpRequest request, String scope, GitSetupGuide.Shell shell,
+            String heading, String commands) {
+        String shellName = shell.name().toLowerCase(Locale.ROOT);
+        String id = "gc-cmd-" + scope + "-" + shellName;
+        sb.append("<div class=\"gc-guide\"><div class=\"gc-guide-head\"><").append(heading).append('>')
+                .append(Html.escape(Web.label(request, shell))).append("</").append(heading)
+                .append("><button type=\"button\" class=\"gc-button gc-button-small gc-button-secondary\" data-copy=\"")
+                .append(id).append("\">").append(t(request, "account.action.copy"))
+                .append("</button></div><pre class=\"gc-code\" id=\"").append(id).append("\" data-scope=\"").append(scope)
+                .append("\" data-shell=\"").append(shellName).append("\"><code>")
+                .append(Html.escape(commands)).append("</code></pre></div>");
     }
 
     /**

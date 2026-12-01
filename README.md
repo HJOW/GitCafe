@@ -39,7 +39,8 @@ no external database server.
   Rename them under Administration > Boards. Posts are written in Markdown; HTML tags are not run.
   The author and the master administrator can edit or delete a post. The latest notice appears on the home page after login.
 * **Profile page.** Change your nickname, email and password. Issue or reissue your Git token,
-  and copy ready-made `git config` commands for your account.
+  and copy ready-made `git config` commands for your account. Tabs let you save the Git settings
+  for all repositories (global) or for one repository only.
 
 ### Administration (master administrator only)
 The Users, Repositories and Boards pages show only a list. The create button above the list opens the creation form in a pop-up window,
@@ -147,6 +148,8 @@ To switch, choose a language in the menu at the top right.
   Configure HTTPS when connecting across an untrusted network.
 * Web login passwords are stored as PBKDF2 hashes. **Git tokens are stored in plain text in the database** so that users can
   see them again on the Profile page, so keep the data folder (`~/.gitcafe`) and backup files readable only by you.
+  On client computers, Git stores the token in plain text too, in `~/.gitconfig` or in a repository's `.git/config`,
+  depending on the tab you chose on the Profile page.
 * Keystore passwords are stored in plain text in `gitcafe.properties` and included in backups. Restrict access to those files and the private key.
 * Every request that changes data is checked with a CSRF token, and pages are sent with a Content-Security-Policy that allows
   only GitCafe's own scripts and styles. The one exception is web fonts (Nanum Gothic, Nanum Gothic Coding and the Noto Sans family),
@@ -197,6 +200,13 @@ target\gitcafe-restore.bat D:\backup\gitcafe.zip
 
 Issue a Git token on your profile page and copy the commands for your shell. Use the clone URL shown on the repository page.
 `{server}` is the GitCafe address, such as `https://gitcafe.example.org:9901`.
+The Git setup section on the profile page has two tabs. Choose where Git saves your user ID and token:
+
+* **All repositories**: your global Git configuration (`~/.gitconfig`). Run it once, and it applies to every GitCafe repository on that computer.
+* **One repository only**: the repository's own `.git/config`. Your global configuration stays unchanged.
+  This suits a shared computer or a different account for each repository.
+
+### All repositories
 
 ```bash
 git config --global user.name '{nickname}'
@@ -216,6 +226,37 @@ git clone '{server}/git/{repositoryId}.git'
 
 Another option: run `git config --global credential.helper store`,
 then enter your user ID and token when Git asks for them on the first clone.
+
+### One repository only
+
+To clone a repository, put the settings on the `git clone` command line with `-c`. Git writes them to the new repository's
+`.git/config` before it downloads anything, so the clone itself already uses them:
+
+```bash
+git clone \
+  -c 'user.name={nickname}' \
+  -c 'user.email={email}' \
+  -c 'credential.{server}.helper=' \
+  -c 'credential.{server}.helper=!f() { echo username={userId}; echo password={token}; }; f' \
+  '{server}/git/{repositoryId}.git'
+```
+
+For a repository you have already cloned, run these inside the repository folder:
+
+```bash
+git config user.name '{nickname}'
+git config user.email '{email}'
+git config --unset-all 'credential.{server}.helper'
+git config --add 'credential.{server}.helper' ""
+git config --add 'credential.{server}.helper' '!f() { echo username={userId}; echo password={token}; }; f'
+```
+
+* The empty helper (`helper=`) works the same way as in the global setup: it keeps other credential helpers away from the GitCafe address.
+  In the `git clone` command it is a single argument, so PowerShell can pass it without the workaround the other commands need.
+* The token is stored in plain text in each repository's `.git/config`. If you zip or copy the repository folder for someone else,
+  the token goes with it.
+* After you reissue a token, run the second set of commands again inside each repository you set up this way.
+* The profile page shows PowerShell (line continuation `` ` ``) and `cmd` (line continuation `^`) versions as well.
 
 ## For developers: running the tests
 
