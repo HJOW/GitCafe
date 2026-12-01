@@ -183,7 +183,12 @@ def stage3():
     check('로그인 전 CSRF 쿠키 (HttpOnly, SameSite=Lax) 와 폼 토큰 일치',
           'GCCSRF=' in sc and 'HttpOnly' in sc and 'SameSite=Lax' in sc and anon.cookies.get('GCCSRF') == anon.csrf, sc)
     csp = r.header('Content-Security-Policy') or ''
-    check('CSP 헤더', "script-src 'self'" in csp and "frame-ancestors 'none'" in csp, csp)
+    check('CSP 헤더', "script-src 'self';" in csp and "frame-ancestors 'none'" in csp, csp)
+    check('CSP: 스타일과 글꼴은 GitCafe 와 Google Fonts 만', "style-src 'self' https://fonts.googleapis.com;" in csp
+          and "font-src 'self' https://fonts.gstatic.com;" in csp and "default-src 'self';" in csp, csp)
+    check('화면 틀: Google Fonts 글꼴 CSS 를 GitCafe CSS 보다 먼저 불러옴',
+          0 <= r.body.find('href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&amp;family=Nanum+Gothic+Coding')
+          < r.body.find('href="/static/css/gitcafe.css'), '')
     check('화면에 인라인 스크립트/스타일 없음', re.search(r'<script>|onclick=|onsubmit=| style="', r.body) is None, '')
 
     good = {'userId': MASTER_ID, 'password': MASTER_PW, 'passwordConfirm': MASTER_PW}

@@ -139,6 +139,12 @@ git clone {서버}/git/{고유ID}.git
   * **저장소 관리의 생성 버튼은 기존 저장소 생성 화면(`/repo/new`)으로 가는 링크만 둔다.** (사용자 결정. 팝업을 만들지 않으며, 만든 저장소의 소유자는 마스터가 된다)
 * 설계는 2.17 절, 작업 목록은 5 절의 단계 12 에 있다.
 
+## 1.10 웹 글꼴 (2026-12-01 사용자 요청, 단계 13)
+* **Google Fonts CDN 을 적용한다.** (사용자가 `static/fonts/fonts.sample.html` 로 적용 방식 예제를 줌) 이전의 "외부 CDN 사용 안 함" 방침을 글꼴에 한해 바꾼다.
+* 웹 대시보드의 기본 글꼴: `"Nanum Gothic", "Noto Sans", "Noto Sans JP", "Noto Sans SC", sans-serif`
+* 웹 대시보드의 소스 내용 출력 글꼴: `"Nanum Gothic Coding", "Noto Sans", "Noto Sans JP", "Noto Sans SC", monospace`
+* 설계는 2.18 절, 작업 목록은 5 절의 단계 13 에 있다.
+
 -------------------------------------------------------------
 
 # 2. 잠정 결정사항 (Claude 제안, 이의 없으면 이대로 진행)
@@ -316,7 +322,7 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
 * 초기설정 전에는 모든 화면 요청을 `/setup` 으로 보낸다. `/git/` 은 503 텍스트로 응답하고, 이 503 은 오류 로그로 남기지 않는다.
 
 ### 화면 공통
-* 모든 응답에 `Content-Security-Policy` 헤더를 넣는다. (스크립트, 스타일은 GitCafe 정적 파일만 허용)
+* 모든 응답에 `Content-Security-Policy` 헤더를 넣는다. (스크립트, 스타일은 GitCafe 정적 파일만 허용. 단계 13 부터 스타일과 글꼴은 Google Fonts 도 허용, 2.18 절)
   **화면 HTML 에 인라인 스크립트(`<script>...</script>`, `onclick` 등)와 `style` 속성을 쓰면 안 된다.**
   동작은 `static/js/gitcafe.js` 에서 연결한다. (예: 폼에 `data-confirm="문구"` 를 붙이면 제출 전에 확인 창을 띄운다)
 * POST 처리 후 다음 화면에 한 번 보여줄 안내 문구는 `Web.flash(request, 오류여부, 문구)` 로 세션에 넣는다. `Layout.page` 가 본문 위에 보여준다.
@@ -615,6 +621,31 @@ Maven Central 에서 jar 를 받아 모든 class 파일의 버전을 검사했�
   `admin.boards.write.*`, `admin.boards.delete.title/help/submit`. 삭제 `admin.users.backToList`, `admin.repos.backToList`, `admin.repos.manage`,
   `admin.boards.field.boardName`, `admin.boards.field.adminOnlyShort`, `admin.boards.delete`, `admin.boards.error.saveFailed`.
 
+## 2.18 웹 글꼴 (1.10 절, 단계 13)
+코드에 이미 반영되어 있다.
+* `layout.html` 의 `<head>` 에서 Google Fonts 로 미리 연결(`preconnect`)하고 글꼴 CSS 를 **GitCafe CSS 보다 먼저** 불러온다. 모든 웹 화면이 이 틀을 쓴다.
+  ```
+  https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&family=Nanum+Gothic+Coding:wght@400;700
+    &family=Noto+Sans+JP:wght@100..900&family=Noto+Sans+SC:wght@100..900&family=Noto+Sans:ital,wght@0,100..900;1,100..900&display=swap
+  ```
+  * 사용자 예제의 주소에서 **Nanum Gothic 에 400, 700, 800, Nanum Gothic Coding 에 400, 700 굵기를 명시**했다. 예제처럼 굵기 없이 부르면 400 만 내려와
+    제목, 라벨, 굵은 글씨를 브라우저가 가짜 굵기로 그린다. (Google Fonts 가 두 글꼴에 제공하는 굵기 전부. 2026-12-01 에 응답으로 확인)
+  * `display=swap`: 글꼴을 받는 동안 다음 글꼴로 먼저 그린다. Google Fonts 는 글자 범위(unicode-range)별로 나눠 주므로
+    Noto Sans JP/SC 는 Nanum Gothic 에 없는 글자(일본어 가나, 중국어 간체 등)가 화면에 있을 때만 받는다.
+* CSS 변수 (`gitcafe.css` 의 `:root`)
+  | 변수 | 값 | 쓰는 곳 |
+  |---|---|---|
+  | `--gc-font-sans` | `"Nanum Gothic", "Noto Sans", "Noto Sans JP", "Noto Sans SC", sans-serif` | `body` (입력칸, 버튼은 `font: inherit` 로 따름) |
+  | `--gc-font-mono` | `"Nanum Gothic Coding", "Noto Sans", "Noto Sans JP", "Noto Sans SC", monospace` | `code`, `pre` (파일 내용, README 코드, clone 주소, git 설정 명령, 토큰, 로그 상세, 라이선스 원문), 게시글 Markdown 입력칸 |
+  * "소스 컨텐츠 내용 출력" 은 `code`/`pre` 로 보여 주는 모든 내용으로 해석했다. 게시글 Markdown 입력칸도 원문을 다루므로 이전처럼 고정폭 글꼴을 쓴다.
+* CSP (`WebDispatcher.CONTENT_SECURITY_POLICY`): `style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;`
+  스크립트(`script-src 'self'`)와 그 밖의 항목은 그대로이다. 인라인 스타일은 여전히 허용하지 않는다.
+* **CDN 에 접속할 수 없을 때** (인터넷이 막힌 사내망 등): 화면은 그대로 동작하고 목록의 다음 글꼴(PC 에 설치된 Noto Sans 계열, 없으면 브라우저 기본
+  sans-serif / monospace)로 표시된다. 브라우저 콘솔에는 글꼴 요청 실패가 남는다.
+* 사용자의 브라우저가 화면을 열 때마다 Google 서버에 글꼴을 요청한다. (접속 IP 와 Referer 가 Google 에 전달됨) README 의 보안 참고 사항에 적었다.
+* 글꼴 파일은 배포물(jar)에 넣지 않고 브라우저가 Google 에서 받으므로, `LICENSE`/`NOTICE` 와 화면의 라이선스 팝업에는 넣지 않았다.
+  (Nanum Gothic, Nanum Gothic Coding, Noto Sans 계열은 모두 SIL Open Font License 1.1) 글꼴 파일을 jar 에 넣게 되면 OFL 고지를 추가해야 한다.
+
 -------------------------------------------------------------
 
 # 3. 사용자 확인 사항
@@ -658,7 +689,7 @@ DB 작업은 DAO 의 static 메소드에 연결을 넘겨 호출한다: `User u 
 여러 작업을 한 트랜잭션으로 묶으려면 `database.inTransaction(conn -> { ...; return null; })` 를 쓴다. (예외가 나면 롤백)
 
 화면 HTML 은 외부 템플릿 엔진 없이, 클래스패스의 HTML 조각 파일에 값을 치환하는 단순 방식으로 만든다.
-CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안 함)
+CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 은 글꼴(Google Fonts)만 쓴다. 2.18 절)
 
 ### HTTP 패키지 사용법 (새 화면을 추가할 때)
 1. `HttpHandler` 를 구현한 핸들러 클래스를 `.web` 아래에 만든다. 요청별 상태는 필드에 두지 않는다.
@@ -883,13 +914,23 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 - [x] 좁은 화면: 관리 화면의 넓은 표는 카드 안에서 옆으로 스크롤 (팝업이 휴대폰 화면 밖으로 밀리지 않게)
 - [x] 검사: 웹 검사(Java 8, 최신 Java), 실제 브라우저 검사(`browser_test.mjs`, 새로 추가). 문서: README 두 언어판, PROGRESS 인수인계
 
+## 단계 13. 웹 글꼴 (1.10 절, 2.18 절)
+- [x] 화면 틀(`layout.html`)에서 Google Fonts CSS 불러오기, CSP 에 `fonts.googleapis.com`(스타일), `fonts.gstatic.com`(글꼴) 허용
+- [x] 기본 글꼴과 소스 내용 글꼴 적용 (`--gc-font-sans`, `--gc-font-mono`)
+- [x] 검사: 웹 검사(CSP 값, 불러오는 순서), 브라우저 검사(계산된 글꼴, CDN 글꼴을 실제로 받음, CSP 위반 없음과 위반 기록 장치 자체 확인). 문서: README 두 언어판, PROGRESS
+
 -------------------------------------------------------------
 
 # 6. 임시 인수인계 사항
 
 다음 작업자가 바로 이어서 작업할 수 있도록 현재 상태와 주의사항을 적는다. 작업할 때마다 최신 상태로 고친다.
 
-## 6.1 현재 상태 (2026-12-01, 단계 0 ~ 12 완료)
+## 6.1 현재 상태 (2026-12-01, 단계 0 ~ 13 완료)
+* **단계 13 을 완료했다. (1.10 절, 설계는 2.18 절)** 웹 화면은 Google Fonts CDN 의 Nanum Gothic(기본)과 Nanum Gothic Coding(소스 내용)을 쓴다.
+  * 검사 결과: Java 8(1.8.0_202)과 Java 26 에서 단위 71개, 웹 634개 통과. 브라우저 검사 38개 통과
+    (계산된 글꼴 목록, Google Fonts 에서 Nanum Gothic 400/700 과 Nanum Gothic Coding 400 을 실제로 받음, CSP 위반 없음).
+  * 브라우저 검사는 CSP 위반을 화면 안의 `securitypolicyviolation` 이벤트로 기록하고, 허용하지 않은 외부 스타일이 실제로 막혀 기록되는지 먼저 확인한다.
+    Google Fonts 에 접속할 수 없는 PC 에서는 "글꼴을 받는지" 항목을 SKIP 으로 표시하고 글꼴 요청 실패는 오류로 세지 않는다.
 * **단계 12 를 완료했다. (1.9 절, 설계는 2.17 절)**
   * 기본 포트는 9905 이다. (`ServerConfig.DEFAULT_PORT`. 관리 > 기본 설정의 포트 안내 문구도 이 값을 쓴다)
   * 관리 > 사용자/저장소/게시판 관리는 목록만 보여 주고, 생성 폼은 생성 버튼으로 여는 팝업, 수정은 목록에서 항목을 눌러 여는 팝업에서 한다.
@@ -1103,6 +1144,8 @@ CSS/JS 는 클래스패스 정적 리소스로 넣는다. (외부 CDN 사용 안
 * 관리 화면에 목록형 화면을 새로 만들면 2.17 절의 방식(`AdminPages.dialog`, `createButton`, `listHead`, `rowStart`, `itemLink`)을 따른다.
 
 ## 6.4 주의사항
+* 외부 리소스는 Google Fonts 글꼴만 쓴다. 다른 외부 주소를 쓰려면 사용자 승인을 받고 CSP(`WebDispatcher.CONTENT_SECURITY_POLICY`)도 함께 고친다.
+  Google Fonts 의 글꼴이나 굵기를 바꾸면 `layout.html` 의 주소, `gitcafe.css` 의 변수, `web_test.py` 와 `browser_test.mjs` 의 기대 값을 같이 고친다.
 * 라이브러리를 추가하거나 버전을 올릴 때는 Java 8 지원 여부(class major 52 이하)와 라이선스(상용/GPL/AGPL 금지)를 확인한다.
   H2 2.3.x 이상, JGit 6.x 이상, commonmark 0.22.0 이상, slf4j 2.x 는 쓰지 않는다.
 * JGit jar 에는 Eclipse 서명이 들어 있다. pom.xml 의 shade 필터가 서명 파일을 제외한다. 이 필터를 지우면 실행할 때 SecurityException 이 난다.

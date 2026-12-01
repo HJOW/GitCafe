@@ -141,6 +141,8 @@ PEM 개인키는 암호화하지 않은 PKCS#8, RSA PKCS#1 또는 EC SEC1 형식
 * 웹 로그인 비밀번호는 PBKDF2 로 해시해서 저장합니다. **Git 토큰은 정보수정 화면에서 다시 볼 수 있도록 DB 에 평문으로 저장**하므로
   데이터 폴더(`~/.gitcafe`)와 백업 파일은 다른 사람이 읽지 못하게 보관하세요.
 * 모든 변경 요청은 CSRF 토큰으로 확인하고, 화면에는 GitCafe 의 스크립트와 스타일만 쓰도록 Content-Security-Policy 를 보냅니다.
+  예외로 웹 글꼴(Nanum Gothic, Nanum Gothic Coding, Noto Sans 계열)은 Google Fonts(`fonts.googleapis.com`, `fonts.gstatic.com`)에서 받습니다.
+  그래서 브라우저가 화면을 열 때 Google 서버에 접속합니다. 인터넷에 연결되지 않은 환경에서는 PC 에 설치된 글꼴로 표시되며 기능에는 영향이 없습니다.
 * 키 저장소 비밀번호는 `gitcafe.properties` 에 평문으로 보관되고 백업에도 포함됩니다. 설정 파일, 백업과 개인키에 대한 접근을 제한하세요.
 
 ## 데이터 디렉토리

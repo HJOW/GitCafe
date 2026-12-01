@@ -148,7 +148,9 @@ To switch, choose a language in the menu at the top right.
   see them again on the Profile page, so keep the data folder (`~/.gitcafe`) and backup files readable only by you.
 * Keystore passwords are stored in plain text in `gitcafe.properties` and included in backups. Restrict access to those files and the private key.
 * Every request that changes data is checked with a CSRF token, and pages are sent with a Content-Security-Policy that allows
-  only GitCafe's own scripts and styles.
+  only GitCafe's own scripts and styles. The one exception is web fonts (Nanum Gothic, Nanum Gothic Coding and the Noto Sans family),
+  which are loaded from Google Fonts (`fonts.googleapis.com`, `fonts.gstatic.com`), so browsers contact Google's servers when they open a page.
+  Without internet access, pages fall back to fonts installed on the computer and everything else works as usual.
 
 ## Data directory
 

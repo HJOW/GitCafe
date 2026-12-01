@@ -143,15 +143,38 @@ async function markRow(text, id) {
     if (!tr) return false; tr.id = ${JSON.stringify(id)}; return true; })()`);
 }
 
+// 화면 틀(layout.html)이 불러오는 Google Fonts 글꼴 CSS 주소의 시작 부분. 이 PC 에서 접속할 수 있는지 먼저 본다.
+const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700;800&family=Nanum+Gothic+Coding:wght@400;700';
+const FONT_CDN = /fonts\.(googleapis|gstatic)\.com/;
+const SANS = '"Nanum Gothic", "Noto Sans", "Noto Sans JP", "Noto Sans SC", sans-serif';
+const MONO = '"Nanum Gothic Coding", "Noto Sans", "Noto Sans JP", "Noto Sans SC", monospace';
+
+async function fontCdnReachable() {
+  try {
+    const r = await fetch(FONT_CSS, { signal: AbortSignal.timeout(8000) });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function scenario() {
+  const cdnOnline = await fontCdnReachable();
   const errors = [];
   cdp.on('Runtime.exceptionThrown', (p) => errors.push('exception: ' + p.exceptionDetails.text));
-  cdp.on('Log.entryAdded', (p) => { if (p.entry.level === 'error') errors.push(p.entry.source + ': ' + p.entry.text); });
+  cdp.on('Log.entryAdded', (p) => {
+    // 글꼴 CDN 에 접속할 수 없는 PC 에서는 글꼴 요청 실패를 오류로 세지 않는다. (다음 글꼴로 표시되는 것이 정상 동작)
+    if (p.entry.level !== 'error' || (!cdnOnline && FONT_CDN.test((p.entry.url || '') + ' ' + p.entry.text))) return;
+    errors.push(p.entry.source + ': ' + p.entry.text);
+  });
   await cdp.send('Page.enable');
   await cdp.send('Runtime.enable');
   await cdp.send('Log.enable');
   await cdp.send('Network.enable');
   await cdp.send('Network.setExtraHTTPHeaders', { headers: { 'Accept-Language': 'ko-KR,ko;q=0.9' } });
+  // CSP 위반을 화면마다 기록해 둔다. (같은 탭의 sessionStorage 는 화면을 옮겨도 남는다)
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `document.addEventListener('securitypolicyviolation', function (e) {
+    try { sessionStorage.setItem('gcCsp', (sessionStorage.getItem('gcCsp') || '') + e.violatedDirective + ' ' + e.blockedURI + '\\n'); } catch (x) {} });` });
 
   // 초기설정과 로그인
   await go('/');
@@ -160,6 +183,45 @@ async function scenario() {
   await fill('form[action="/login"]', { userId: 'master', password: 'master-pass-1' });
   await submit('form[action="/login"]');
   check('초기설정 후 로그인', (await path()) === '/', await path());
+
+  // CSP 위반 기록이 실제로 동작하는지 먼저 본다. (허용하지 않은 주소의 스타일은 막혀야 한다. 요청은 나가지 않는다)
+  await js(`(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://csp-selftest.invalid/x.css';
+    document.head.appendChild(l); return true; })()`);
+  check('CSP: 허용하지 않은 외부 스타일은 막히고 기록됨', await waitFor(`(sessionStorage.getItem('gcCsp') || '').includes('csp-selftest.invalid')`));
+  await sleep(300);
+  await js(`sessionStorage.removeItem('gcCsp'), true`);
+  errors.length = 0;
+
+  // ---- 글꼴 (Google Fonts CDN) ----
+  await go('/me');
+  const fonts = await js(`(async () => {
+    const families = ['400 16px "Nanum Gothic"', '700 16px "Nanum Gothic"', '400 16px "Nanum Gothic Coding"'];
+    await Promise.all(families.map((f) => document.fonts.load(f, 'GitCafe 가나다').catch(() => [])));
+    await document.fonts.ready;
+    const probe = document.createElement('pre');
+    document.body.appendChild(probe);
+    const pre = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    const loaded = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, '') + ' ' + f.weight);
+    return { body: getComputedStyle(document.body).fontFamily, pre: pre,
+      input: getComputedStyle(document.querySelector('form input:not([type="hidden"])')).fontFamily,
+      code: document.querySelector('code') ? getComputedStyle(document.querySelector('code')).fontFamily : null,
+      loaded: [...new Set(loaded)] };
+  })()`);
+  check('기본 글꼴: Nanum Gothic, Noto Sans, Noto Sans JP, Noto Sans SC, sans-serif', fonts.body === SANS, fonts.body);
+  check('입력칸도 기본 글꼴', fonts.input === SANS, fonts.input);
+  check('소스 내용(pre, code) 글꼴: Nanum Gothic Coding, Noto Sans, Noto Sans JP, Noto Sans SC, monospace',
+    fonts.pre === MONO && fonts.code === MONO, [fonts.pre, fonts.code]);
+  if (cdnOnline) {
+    check('Google Fonts 에서 Nanum Gothic(400, 700), Nanum Gothic Coding 을 받아 씀 (CSP 가 막지 않음)',
+      ['Nanum Gothic 400', 'Nanum Gothic 700', 'Nanum Gothic Coding 400'].every((f) => fonts.loaded.includes(f)), fonts.loaded);
+  } else {
+    console.log('SKIP Google Fonts 에 접속할 수 없어 글꼴을 받는지는 확인하지 않음');
+  }
+  await shot('00-profile-fonts');
+  if (await js(`(() => { const pre = document.querySelector('pre'); if (!pre) return false; pre.scrollIntoView({block: 'center'}); return true; })()`)) {
+    await shot('00-profile-code-font');
+  }
 
   // ---- 사용자 관리 ----
   await go('/admin/users');
@@ -300,7 +362,9 @@ async function scenario() {
   await shot('13-users-item-mobile');
   await cdp.send('Emulation.clearDeviceMetricsOverride');
 
-  check('스크립트 오류, CSP 위반 없음', errors.length === 0, errors);
+  const csp = await js(`sessionStorage.getItem('gcCsp') || ''`);
+  check('CSP 위반 없음 (Google Fonts 포함)', csp === '', csp);
+  check('스크립트 오류, 콘솔 오류 없음', errors.length === 0, errors);
 }
 
 async function main() {

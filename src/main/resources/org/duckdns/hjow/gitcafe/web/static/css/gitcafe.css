@@ -1,6 +1,11 @@
-/* GitCafe 공통 스타일. 외부 리소스(CDN, 웹폰트)는 쓰지 않는다. */
+/* GitCafe 공통 스타일. 외부 리소스는 Google Fonts CDN 의 글꼴만 쓴다. (layout.html 에서 불러옴, PROGRESS.md 2.18 절)
+   CDN 에 접속할 수 없으면 목록의 다음 글꼴(설치된 글꼴, 마지막에는 브라우저 기본 글꼴)로 표시된다. */
 
 :root {
+  /* 웹 대시보드의 기본 글꼴 */
+  --gc-font-sans: "Nanum Gothic", "Noto Sans", "Noto Sans JP", "Noto Sans SC", sans-serif;
+  /* 소스 내용(파일 내용, 코드, 명령, Markdown 원문 입력칸)을 보여 주는 고정폭 글꼴 */
+  --gc-font-mono: "Nanum Gothic Coding", "Noto Sans", "Noto Sans JP", "Noto Sans SC", monospace;
   --gc-bg: #f6f7f9;
   --gc-surface: #ffffff;
   --gc-text: #1f2328;
@@ -45,7 +50,7 @@ body {
   flex-direction: column;
   background: var(--gc-bg);
   color: var(--gc-text);
-  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  font-family: var(--gc-font-sans);
   line-height: 1.6;
 }
 
@@ -66,7 +71,7 @@ h1 {
 
 code,
 pre {
-  font-family: Consolas, "D2Coding", "Courier New", monospace;
+  font-family: var(--gc-font-mono);
   background: var(--gc-code-bg);
   border-radius: 4px;
 }
@@ -837,7 +842,7 @@ h3 {
 
 .gc-form textarea.gc-editor {
   min-height: 22rem;
-  font-family: Consolas, "D2Coding", "Courier New", monospace;
+  font-family: var(--gc-font-mono);
   font-size: 0.95rem;
 }
 

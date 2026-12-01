@@ -33,9 +33,12 @@ public final class WebDispatcher implements HttpHandler {
 
     /**
      * 모든 응답에 넣는 Content-Security-Policy 값.
-     * 스크립트, 스타일, 폼 전송은 GitCafe 자신에게만 허용하고, 이미지는 README 의 외부 이미지를 위해 http/https 를 허용한다.
+     * 스크립트와 폼 전송은 GitCafe 자신에게만 허용한다. 스타일과 글꼴은 GitCafe 자신과 Google Fonts CDN
+     * (글꼴 CSS: fonts.googleapis.com, 글꼴 파일: fonts.gstatic.com)만 허용한다. (PROGRESS.md 2.18 절)
+     * 이미지는 README 의 외부 이미지를 위해 http/https 를 허용한다.
      */
-    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self';"
+    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self';"
+            + " style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
             + " img-src 'self' data: http: https:; object-src 'none'; base-uri 'none'; form-action 'self';"
             + " frame-ancestors 'none'";
 
