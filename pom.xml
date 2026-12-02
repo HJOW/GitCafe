@@ -2,11 +2,11 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.duckdns.hjow</groupId>
   <artifactId>gitcafe</artifactId>
-  <version>0.0.1</version>
+  <version>0.1.0</version>
   <packaging>jar</packaging>
   <name>GitCafe</name>
   <description>Local git server with web dashboard</description>
-
+  <url>https://github.com/HJOW/GitCafe</url>
   <licenses>
     <license>
       <name>Apache License, Version 2.0</name>
@@ -14,7 +14,19 @@
       <distribution>repo</distribution>
     </license>
   </licenses>
-
+  <developers>
+      <developer>
+          <name>HJOW</name>
+          <email>hujinone22@naver.com</email>
+          <organization>Personal</organization>
+          <organizationUrl>https://github.com/HJOW</organizationUrl>
+      </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:git://github.com/HJOW/GitCafe.git</connection>
+    <developerConnection>scm:git:ssh://github.com/HJOW/GitCafe.git</developerConnection>
+    <url>https://github.com/HJOW/GitCafe/</url>
+  </scm>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
@@ -214,6 +226,63 @@
           </execution>
         </executions>
       </plugin>
+      <plugin>
+        <artifactId>maven-install-plugin</artifactId>
+        <version>3.1.4</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.2.1</version>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals><goal>jar-no-fork</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.3.0</version>
+        <configuration>
+          <locale>ko_KR</locale>
+          <doclint>none</doclint>
+        </configuration>
+        <executions>
+          <execution>
+            <id>attach-javadocs</id>
+            <goals><goal>jar</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <!--
+      <plugin>
+        <artifactId>maven-deploy-plugin</artifactId>
+        <version>3.1.4</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-gpg-plugin</artifactId>
+        <version>1.6</version>
+        <executions>
+          <execution>
+            <id>sign-artifacts</id>
+            <phase>verify</phase>
+            <goals><goal>sign</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.sonatype.central</groupId>
+        <artifactId>central-publishing-maven-plugin</artifactId>
+        <version>0.12.0</version>
+        <extensions>true</extensions>
+        <configuration>
+          <publishingServerId>central</publishingServerId>
+          <autoPublish>true</autoPublish>
+          <waitUntil>uploaded</waitUntil>
+          <skipUpload>false</skipUpload>
+        </configuration>
+      </plugin>
+      -->
     </plugins>
   </build>
 
