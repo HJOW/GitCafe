@@ -281,6 +281,18 @@ python -B src/test/scripts/startup_test.py      # 기동 옵션, HTTPS, TLS Git 
 
 모든 라이브러리는 Java 8 에서 동작하는 버전으로 고정했습니다.
 
+## Maven
+
+이 프로젝트는 Maven Central 에 배포되었습니다.
+
+```xml
+<dependency>
+    <groupId>org.duckdns.hjow</groupId>
+    <artifactId>gitcafe</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
 ## 프로젝트 문서
 
 * [AGENTS.md](AGENTS.md): 요구사항

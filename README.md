@@ -292,6 +292,18 @@ Pass a java executable as the first argument to test with that runtime. See sect
 
 Every version is pinned to a release that runs on Java 8.
 
+## Maven
+
+JAR of this project is deployed on the maven central.
+
+```xml
+<dependency>
+    <groupId>org.duckdns.hjow</groupId>
+    <artifactId>gitcafe</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
 ## Project documents
 
 The project documents are written in Korean.
